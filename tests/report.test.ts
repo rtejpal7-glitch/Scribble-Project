@@ -67,3 +67,23 @@ describe('consultation report', () => {
     expect(normalizeReport({ patient: { name: 'x' } })!.medicines).toEqual([]);
   });
 });
+
+describe('report language', () => {
+  it('Hindi copy items exclude medicine names and change hash when English changes', async () => {
+    const { reportTextItems, englishContentHash } = await import('../src/clinical/reportHindi');
+    const r = reportFromServer(draft, { model: 'm', transcriptHash: 'h' });
+    const items = reportTextItems(r);
+    expect(Object.values(items)).not.toContain('Cetirizine');
+    expect(Object.values(items)).toContain('after food');
+    const h = englishContentHash(r);
+    expect(englishContentHash({ ...r, followUp: 'After 1 week' })).not.toBe(h);
+  });
+
+  it('suggests the closest medicine for a badly misheard name', async () => {
+    const { MedicineMatcher } = await import('../src/clinical/medicineMatcher');
+    const { BUILT_IN_MEDICINES } = await import('../src/clinical/medicines');
+    const m = new MedicineMatcher(BUILT_IN_MEDICINES);
+    expect(m.closest('Parasitimoid')[0]?.toLowerCase()).toBe('paracetamol');
+    expect(m.closest('Paracetamol')).toEqual([]);
+  });
+});

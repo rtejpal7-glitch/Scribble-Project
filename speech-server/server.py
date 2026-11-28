@@ -37,7 +37,7 @@ import numpy as np
 
 from config import MODES, Settings, load_settings
 from engines import Engine, EngineBusy, EngineError, load_engine
-from report import Reporter, load_reporter, run_report
+from report import Reporter, load_reporter, run_report, run_translate
 from suggest import SuggestError, Suggester, load_suggester, run_suggest
 
 log = logging.getLogger("inkflow.speech")
@@ -161,7 +161,8 @@ def make_handler(settings: Settings, engine: Engine, suggester: Suggester | None
             if reporter is None:
                 return self._error(503, "report_disabled", "Reports are turned off on the server (REPORT_BACKEND=off).", started)
             try:
-                result = run_report(reporter, body if isinstance(body, dict) else {})
+                run = run_translate if self.path.split("?")[0] == "/v1/translate" else run_report
+                result = run(reporter, body if isinstance(body, dict) else {})
             except ValueError as e:
                 return self._error(400, "bad_request", str(e), started)
             except SuggestError as e:
@@ -196,7 +197,7 @@ def make_handler(settings: Settings, engine: Engine, suggester: Suggester | None
         def do_POST(self) -> None:  # noqa: N802
             started = time.perf_counter()
             url = urlparse(self.path)
-            if url.path in ("/v1/suggest", "/v1/report"):
+            if url.path in ("/v1/suggest", "/v1/report", "/v1/translate"):
                 if not self._authorized():
                     self._drain()
                     return self._error(401, "unauthorized", "Missing or wrong access token.", started)

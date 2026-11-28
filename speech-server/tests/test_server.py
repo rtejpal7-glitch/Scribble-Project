@@ -154,11 +154,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         r = body["report"]
         self.assertEqual(r["patient"], {"name": "Rahul", "age": "32", "sex": "male"})
-        self.assertEqual([c["complaint"] for c in r["chief_complaints"]], ["Itching", "Rash on arms"])
+        self.assertEqual([c["complaint"] for c in r["chief_complaints"]], ["Itching", "Rash on arms", "Fever"])
+        self.assertEqual(r["chief_complaints"][2]["duration"], "3 days")  # glossary: "3 din"
+        self.assertEqual(r["advice"], ["Avoid hot water baths", "Avoid bathing with hot water"])  # rewritten in English
+        mometasone = next(m for m in r["medicines"] if m["name"] == "Mometasone cream")
+        self.assertEqual((mometasone["dose"], mometasone["frequency"], mometasone["duration"]), ("", "twice daily", "2 weeks"))
+        pred = next(m for m in r["medicines"] if m["name"] == "Prednisolone")
+        self.assertEqual(pred["strength"], "40 mg")
         dx = {d["text"]: d["flags"] for d in r["diagnosis"]}
         self.assertEqual(dx["Allergic dermatitis"], [])
         self.assertEqual(dx["Psoriasis"], ["source-not-found"])  # never said
         meds = {m["name"]: m["flags"] for m in r["medicines"]}
+        status, _, tr = self._json("/v1/translate", {"target": "hi", "items": {"a": "after food", "b": "10 days"}})
+        self.assertEqual(status, 200, tr)
+        self.assertEqual(tr["items"], {"a": "हिंदी: after food"})
+        self.assertEqual(tr["kept_english"], ["b"])  # number changed -> not used
+        self.assertEqual(self._json("/v1/translate", {"target": "fr", "items": {"a": "x"}})[0], 400)
         self.assertEqual(meds["Cetirizine"], [])
         self.assertEqual(meds["Mometasone cream"], [])  # "do hafte" grounds "2 weeks"
         self.assertIn("name-not-in-transcript", meds["Prednisolone"])
@@ -178,6 +189,25 @@ class ServerTest(unittest.TestCase):
 
 
 class TextTest(unittest.TestCase):
+    def test_report_language_helpers(self):
+        from report_language import apply_glossary, looks_hinglish, repair_medicine
+
+        self.assertEqual(apply_glossary("bukhaar (3 days)"), "fever (3 days)")
+        self.assertEqual(apply_glossary("Khansi aur gale mein dard"), "Cough aur sore throat")
+        self.assertTrue(looks_hinglish("CBC test karva lijie."))
+        self.assertTrue(looks_hinglish("Garam paani se mat nahana"))
+        self.assertTrue(looks_hinglish("बुखार"))
+        for english in ("Follow up in 3 days. Come earlier if cough becomes more severe.", "Temperature is 101 degrees, BP is 120/80",
+                        "Patient has had cough for the past 3 days", "Avoid hot water baths", "Go to the lab"):
+            self.assertFalse(looks_hinglish(english), english)
+        m = repair_medicine({"name": "Parasitimoid 650 milligram", "strength": "", "dose": "3 times a day", "frequency": "3 days",
+                             "timing": "", "duration": "", "route": "", "instructions": ""})
+        self.assertEqual((m["name"], m["strength"], m["dose"], m["frequency"], m["duration"]),
+                         ("Parasitimoid", "650 mg", "", "3 times a day", "3 days"))
+        keep = repair_medicine({"name": "Amoxicillin", "strength": "500 mg", "dose": "1 tablet", "frequency": "twice a day",
+                                "timing": "after food", "duration": "5 days", "route": "", "instructions": ""})
+        self.assertEqual((keep["dose"], keep["frequency"], keep["duration"]), ("1 tablet", "twice a day", "5 days"))
+
     def test_report_prompt_modes(self):
         from report import _messages
 

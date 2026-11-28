@@ -68,6 +68,19 @@ export interface ClinicalReport {
   edited: boolean;
   /** Consultation mode the draft was made with. */
   mode?: ConsultationMode;
+  /** Hindi copy for the patient, translated from this (English) report on request. */
+  hindi?: ReportHindi;
+}
+
+export interface ReportHindi {
+  /** Hash of the English text it was translated from (detects later changes). */
+  forHash: string;
+  translatedAt: number;
+  model: string | null;
+  /** Hindi text by item key (see reportTextItems). */
+  items: Record<string, string>;
+  /** Items left in English because the translation changed a number. */
+  keptEnglish: string[];
 }
 
 /** Shape returned by POST /v1/report on the speech server. */

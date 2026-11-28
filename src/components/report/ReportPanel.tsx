@@ -12,8 +12,9 @@ import { AutoTextarea } from '../editor/TextBlockEditor';
 import { Spinner } from '../editor/RecognitionStatus';
 import { AlertIcon, CheckIcon, ChevronLeftIcon, CopyIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from '../common/icons';
 import { formatDuration } from '../voice/MicrophoneControls';
-import { ReportPrint, printReport } from './ReportPrint';
+import { printReport } from './ReportPrint';
 import { createId } from '../../utils/id';
+import { englishContentHash, HI, hindiOr, reportTextItems, sexInHindi } from '../../clinical/reportHindi';
 
 export interface ReportPanelProps {
   doc: VoiceDocument;
@@ -26,6 +27,11 @@ export interface ReportPanelProps {
   /** Shown on narrow screens where the report replaces the transcript. */
   onBack?(): void;
   onCopy(text: string): Promise<boolean>;
+  /** Language shown (and printed): kept by the editor so it survives layout changes. */
+  lang: 'en' | 'hi';
+  onLangChange(lang: 'en' | 'hi'): void;
+  /** Translates report text (English) into Hindi; null when no speech server is set up. */
+  translate: ((items: Record<string, string>, signal?: AbortSignal) => Promise<{ items: Record<string, string>; kept_english: string[]; model: string | null }>) | null;
   confirm(opts: { title: string; message: string; confirmLabel: string; destructive?: boolean }): Promise<boolean>;
 }
 
@@ -53,13 +59,15 @@ function Flag({ children, tone = 'amber' }: { children: ReactNode; tone?: 'amber
 
 /** Dictionary status of a medicine name: known, likely misspelt (with fixes), or unknown. */
 function dictionaryStatus(matcher: MedicineMatcher, name: string) {
-  if (!name.trim() || !matcher.size) return { known: true, issues: [] as ReturnType<MedicineMatcher['check']> };
+  if (!name.trim() || !matcher.size) return { known: true, issues: [] as ReturnType<MedicineMatcher['check']>, closest: [] as string[] };
   const issues = matcher.check(name);
   const words = normalize(name).split(' ');
   let known = false;
   for (let n = Math.min(3, words.length); n >= 1 && !known; n--)
     for (let i = 0; i + n <= words.length; i++) if (matcher.isKnown(words.slice(i, i + n).join(' '))) known = true;
-  return { known, issues };
+  // Misheard names can be too far off for check(): offer the closest names instead.
+  const closest = !known && !issues.length ? matcher.closest(name) : [];
+  return { known, issues, closest };
 }
 
 const ADD_BTN = 'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-blue-700 hover:bg-blue-50';
@@ -123,6 +131,44 @@ export function ReportPanel(props: ReportPanelProps) {
   const matcher = useMedicineMatcher();
   const [copied, setCopied] = useState(false);
   const [openInstr, setOpenInstr] = useState<Set<string>>(new Set());
+  const { lang } = props;
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
+  const translateAbort = useRef<AbortController | null>(null);
+  const latestReport = useRef(report);
+  latestReport.current = report;
+  useEffect(() => () => translateAbort.current?.abort(), []);
+  const hindiStale = !!report?.hindi && report.hindi.forHash !== englishContentHash(report);
+
+  // The Hindi copy is made from the English report; it never changes the English.
+  const translateNow = async () => {
+    if (!report || !props.translate) return;
+    translateAbort.current?.abort();
+    const ctrl = new AbortController();
+    translateAbort.current = ctrl;
+    setTranslating(true);
+    setTranslateError(null);
+    try {
+      const source = report;
+      const res = await props.translate(reportTextItems(source), ctrl.signal);
+      // A newer draft arrived meanwhile: keep it; its Hindi copy can be made next.
+      if (latestReport.current !== source) return;
+      props.onChange({
+        ...source,
+        hindi: { forHash: englishContentHash(source), translatedAt: Date.now(), model: res.model, items: res.items, keptEnglish: res.kept_english },
+      });
+    } catch (e) {
+      if (!ctrl.signal.aborted) setTranslateError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (translateAbort.current === ctrl) setTranslating(false);
+    }
+  };
+  const showLanguage = (next: 'en' | 'hi') => {
+    props.onLangChange(next);
+    if (next === 'hi' && report && !report.hindi && !translating) void translateNow();
+  };
+  const setHindiItem = (key: string, value: string) =>
+    report?.hindi && props.onChange({ ...report, hindi: { ...report.hindi, items: { ...report.hindi.items, [key]: value } } });
 
   const transcript = useMemo(() => transcriptText(doc.segments.filter((s) => s.status === 'final')), [doc.segments]);
   const stale = !!report?.transcriptHash && report.transcriptHash !== textHash(transcript);
@@ -198,6 +244,29 @@ export function ReportPanel(props: ReportPanelProps) {
       </span>
       <div className="flex-1" />
       {report && (
+        <div role="radiogroup" aria-label="Report language" className="mr-1 inline-flex rounded-lg bg-slate-100 p-0.5 text-[12.5px] font-semibold">
+          {(
+            [
+              ['en', 'English'],
+              ['hi', 'हिन्दी'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={lang === id}
+              aria-label={id === 'hi' ? 'Report in Hindi' : 'Report in English'}
+              data-testid={`lang-${id}`}
+              onClick={() => showLanguage(id)}
+              className={`h-7 rounded-md px-2.5 ${lang === id ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(23_32_54/0.12)]' : 'text-slate-500 hover:text-slate-900'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {report && (
         <>
           <button
             type="button"
@@ -270,6 +339,29 @@ export function ReportPanel(props: ReportPanelProps) {
           <button aria-label="Dismiss" onClick={generator.clearMessage}>
             <XIcon size={14} />
           </button>
+        </div>
+      )}
+      {report && lang === 'hi' && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-[12.5px] text-blue-950" data-testid="hindi-note">
+          {translating ? (
+            <>
+              <Spinner /> <span className="flex-1">Translating the report into Hindi on your computer…</span>
+            </>
+          ) : translateError ? (
+            <span className="flex-1 text-red-800">Couldn't translate: {translateError}</span>
+          ) : hindiStale ? (
+            <span className="flex-1">The English report changed after this translation. Translate again to update the Hindi copy (your Hindi edits are replaced).</span>
+          ) : (
+            <span className="flex-1">
+              Hindi copy for the patient, translated by the local AI model from the English report. Medicine names and numbers stay as written. Check it before printing; edit the English report to change the medicines.
+            </span>
+          )}
+          {!translating && props.translate && (translateError || hindiStale || !report.hindi) && (
+            <button type="button" className="btn-secondary h-7 px-2.5 text-[12px]" onClick={() => void translateNow()}>
+              {report.hindi ? 'Translate again' : 'Translate'}
+            </button>
+          )}
+          {!props.translate && <span className="text-[12px]">Needs the speech server (voice settings).</span>}
         </div>
       )}
       {report && stale && report.edited && !generating && (
@@ -439,7 +531,7 @@ export function ReportPanel(props: ReportPanelProps) {
         <ol>
           {report.medicines.map((m, i) => {
             const dict = dictionaryStatus(matcher, m.name);
-            const flagged = m.flags.length > 0 || dict.issues.length > 0;
+            const flagged = m.flags.length > 0 || dict.issues.length > 0 || dict.closest.length > 0;
             // Empty fields show a dash, never an example value: a placeholder must not read like a dose.
             const cell = (label: string, key: keyof ReportMedicine, extra = '') => (
               <label className={`block min-w-0 ${extra}`}>
@@ -489,6 +581,17 @@ export function ReportPanel(props: ReportPanelProps) {
                           ))}
                           ?
                         </Flag>
+                      ) : dict.closest.length > 0 ? (
+                        <Flag>
+                          Not in medicine dictionary. Did you mean{' '}
+                          {dict.closest.map((s, k) => (
+                            <button key={s} type="button" className="underline decoration-dotted hover:text-amber-700" onClick={() => setMed(m.id, { name: s })}>
+                              {s}
+                              {k < dict.closest.length - 1 ? ',' : ''}
+                            </button>
+                          ))}
+                          ?
+                        </Flag>
                       ) : m.name.trim() && !dict.known ? (
                         <Flag tone="slate">Not in your medicine dictionary</Flag>
                       ) : null
@@ -534,14 +637,13 @@ export function ReportPanel(props: ReportPanelProps) {
             <span className="absolute top-3 right-4 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-amber-700">Draft</span>
           )}
           <Letterhead clinic={clinic} />
-          {report ? body : emptyBody}
+          {report ? (lang === 'hi' && report.hindi ? <HindiBody report={report} onItem={setHindiItem} /> : lang === 'hi' ? <div className="py-10 text-center text-[14px] text-slate-500">{translating ? 'Translating…' : 'No Hindi copy yet.'}</div> : body) : emptyBody}
         </article>
         {props.pending > 0 && !props.recording && (
           <p className="mx-auto mt-3 max-w-[780px] text-[12.5px] text-slate-500">Some speech is still being transcribed; the report updates when it's done.</p>
         )}
         <div className="h-6" />
       </div>
-      {report && <ReportPrint report={report} clinic={clinic} />}
     </div>
   );
 }
@@ -561,6 +663,86 @@ function ItemNotes({ source, flags, extra }: { source: string; flags: string[]; 
           Heard: “{source}”
         </span>
       )}
+    </div>
+  );
+}
+
+/** Hindi copy of the report: same layout, text from report.hindi (falls back to English). */
+function HindiBody({ report, onItem }: { report: ClinicalReport; onItem(key: string, value: string): void }) {
+  const kept = new Set(report.hindi?.keptEnglish ?? []);
+  const t = (key: string, english: string, cls = '') => (
+    <div key={key}>
+      <AutoTextarea value={hindiOr(report, key, english)} onChange={(v) => onItem(key, v)} className={`${area} ${cls}`} aria-label={key} />
+      {kept.has(key) && (
+        <div className="px-1.5">
+          <Flag>
+            <AlertIcon size={12} /> Kept in English: the translation changed a number
+          </Flag>
+        </div>
+      )}
+    </div>
+  );
+  const list = (prefix: string, text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => t(`${prefix}.${i}`, l));
+  const p = report.patient;
+  return (
+    <div className="speech-text" lang="hi">
+      <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-1 border-b border-sheet-rule pb-3 text-[14.5px] sm:grid-cols-[2.2fr_0.8fr_1fr_1.2fr]">
+        {(
+          [
+            [HI.patient, p.name],
+            [HI.age, p.age],
+            [HI.sex, sexInHindi(p.sex)],
+            [HI.date, new Date(`${report.visitDate}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="px-1.5">
+            <span className="block text-[12px] text-slate-400">{label}</span>
+            <span className="font-semibold text-slate-900">{value || '—'}</span>
+          </div>
+        ))}
+      </div>
+      {report.complaints.trim() && <SheetSection title={HI.complaints}>{list('complaints', report.complaints)}</SheetSection>}
+      {report.history.trim() && <SheetSection title={HI.history}>{t('history', report.history)}</SheetSection>}
+      {report.examination.trim() && <SheetSection title={HI.examination}>{t('examination', report.examination)}</SheetSection>}
+      {report.diagnosis.some((d) => d.text.trim()) && (
+        <SheetSection title={HI.diagnosis}>{report.diagnosis.filter((d) => d.text.trim()).map((d) => t(`diagnosis.${d.id}`, d.text, 'font-semibold'))}</SheetSection>
+      )}
+      {report.medicines.some((m) => m.name.trim()) && (
+        <section className="mt-6">
+          <div className="border-b border-sheet-rule pb-1 font-serif text-[30px] leading-none font-semibold text-slate-900" style={{ fontFamily: "Lora, 'Segoe UI Symbol', 'Apple Symbols', Georgia, serif" }}>
+            ℞
+          </div>
+          <ol>
+            {report.medicines
+              .filter((m) => m.name.trim())
+              .map((m, i) => (
+                <li key={m.id} className="border-b border-sheet-rule py-2.5">
+                  <div className="flex items-baseline gap-2 px-1.5">
+                    <span className="w-5 text-right text-[13px] font-semibold text-slate-400">{i + 1}.</span>
+                    <span className="text-[15px] font-semibold text-slate-900">{[m.name, m.strength].filter(Boolean).join(' ')}</span>
+                  </div>
+                  <div className="mt-0.5 grid grid-cols-2 gap-x-2 pl-6 sm:grid-cols-5">
+                    {(['dose', 'frequency', 'timing', 'duration', 'route'] as const).map((f) => (
+                      <label key={f} className="block min-w-0">
+                        <span className="block px-1.5 text-[11.5px] text-slate-400">{HI[f]}</span>
+                        {m[f] ? t(`med.${m.id}.${f}`, m[f], 'text-[13.5px]') : <span className="block px-1.5 py-1 text-[13.5px] text-slate-300">—</span>}
+                      </label>
+                    ))}
+                  </div>
+                  {m.instructions && (
+                    <div className="pl-6">
+                      <span className="block px-1.5 text-[11.5px] text-slate-400">{HI.instructions}</span>
+                      {t(`med.${m.id}.instructions`, m.instructions, 'text-[13.5px]')}
+                    </div>
+                  )}
+                </li>
+              ))}
+          </ol>
+        </section>
+      )}
+      {report.investigations.trim() && <SheetSection title={HI.investigations}>{list('investigations', report.investigations)}</SheetSection>}
+      {report.advice.trim() && <SheetSection title={HI.advice}>{list('advice', report.advice)}</SheetSection>}
+      {report.followUp.trim() && <SheetSection title={HI.followUp}>{t('followUp', report.followUp)}</SheetSection>}
     </div>
   );
 }

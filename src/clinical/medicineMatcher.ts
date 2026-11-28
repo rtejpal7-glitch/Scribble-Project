@@ -141,6 +141,30 @@ export class MedicineMatcher {
     return out.sort((a, b) => b.score - a.score);
   }
 
+  /**
+   * Closest dictionary names for a field that is known to hold a medicine name
+   * (e.g. the report's medicine column), with a looser match than check()
+   * because a misheard name can be far off ("Parasitimoid" for "Paracetamol").
+   * Only ever used to offer suggestions.
+   */
+  closest(name: string, limit = 3): string[] {
+    const norm = normalize(name);
+    if (norm.length < 4 || this.isKnown(norm)) return [];
+    const first = norm.split(' ')[0];
+    const key = soundKey(first);
+    const out: Array<{ name: string; score: number }> = [];
+    for (const e of this.entries) {
+      if (e.key[0] !== key[0]) continue;
+      const eFirst = e.norm.split(' ')[0];
+      const score = Math.max(similarity(first, eFirst), similarity(key, soundKey(eFirst)));
+      if (score >= 0.6) out.push({ name: e.name, score });
+    }
+    return out
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit)
+      .map((o) => o.name);
+  }
+
   /** Returns likely misspelled medicine names (non-overlapping), in text order. */
   check(text: string): MedicineIssue[] {
     if (!this.entries.length || !text) return [];

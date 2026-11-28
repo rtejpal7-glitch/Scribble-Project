@@ -16,6 +16,9 @@ import { useReportGenerator } from '../hooks/useReportGenerator';
 import { ReportPanel } from '../components/report/ReportPanel';
 import { ConsultationModeSelector } from '../components/voice/ConsultationModeSelector';
 import { textHash } from '../clinical/report';
+import { SpeechServerClient } from '../recognition/speech/SpeechServerClient';
+import { ReportPrint } from '../components/report/ReportPrint';
+import { useClinicProfile } from '../clinical/clinicProfile';
 import type { ReportStage } from '../components/voice/RecordingStatus';
 import { useAutosave, type SaveStatus } from '../hooks/useAutosave';
 import { useMediaQuery, useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -122,6 +125,8 @@ function VoiceInner(props: VoiceToTextEditorProps) {
     pending: speech.pending,
   });
   const [reportOpen, setReportOpen] = useState(false);
+  const [reportLang, setReportLang] = useState<'en' | 'hi'>('en');
+  const clinic = useClinicProfile();
   const finalHash = useMemo(() => (doc ? textHash(transcriptText(doc.segments.filter((s) => s.status === 'final'))) : ''), [doc]);
   const updateSettings = useCallback((patch: Partial<SpeechSettings>) => {
     setSettings((prev) => {
@@ -503,6 +508,13 @@ function VoiceInner(props: VoiceToTextEditorProps) {
       onChange={(r) => dispatch({ type: 'setReport', report: r })}
       onBack={withBack ? () => setReportOpen(false) : undefined}
       onCopy={copyToClipboard}
+      lang={reportLang}
+      onLangChange={setReportLang}
+      translate={
+        settings.serverUrl.trim() && settings.serverToken.trim()
+          ? (items, signal) => new SpeechServerClient(settings.serverUrl, settings.serverToken).translate(items, signal)
+          : null
+      }
       confirm={confirm}
     />
   );
@@ -527,6 +539,8 @@ function VoiceInner(props: VoiceToTextEditorProps) {
       ) : (
         <section className="min-h-0 min-w-0 flex-1">{reportOpen ? reportPanel(true) : panel}</section>
       )}
+      {/* Print copy lives outside the layout: printing narrows the page, which changes the layout. */}
+      {doc.report && <ReportPrint report={doc.report} clinic={clinic} lang={reportLang === 'hi' && doc.report.hindi ? 'hi' : 'en'} />}
       <VoiceSettingsDialog
         open={settingsOpen}
         settings={settings}

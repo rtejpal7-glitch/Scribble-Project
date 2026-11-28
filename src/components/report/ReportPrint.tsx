@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import type { ClinicalReport, ClinicProfile } from '../../types/report';
 import { lines } from '../../clinical/report';
+import { HI, hindiOr, sexInHindi } from '../../clinical/reportHindi';
 
 /**
  * Print layout for a report (A4). Rendered into <body> and only shown while
@@ -42,12 +43,37 @@ function Block({ title, items, asList }: { title: string; items: string[]; asLis
   );
 }
 
-export function ReportPrint({ report, clinic }: { report: ClinicalReport; clinic: ClinicProfile }) {
+const EN = {
+  patient: 'Patient',
+  age: 'Age',
+  sex: 'Sex',
+  date: 'Date',
+  complaints: 'Chief complaints',
+  history: 'History',
+  examination: 'Examination',
+  diagnosis: 'Diagnosis',
+  medicine: 'Medicine',
+  dose: 'Dose',
+  frequency: 'How often',
+  timing: 'When',
+  duration: 'How long',
+  investigations: 'Investigations',
+  advice: 'Advice',
+  followUp: 'Follow-up',
+  signature: "Doctor's signature",
+  draft: 'DRAFT — NOT REVIEWED BY THE DOCTOR',
+};
+
+export function ReportPrint({ report, clinic, lang = 'en' }: { report: ClinicalReport; clinic: ClinicProfile; lang?: 'en' | 'hi' }) {
   const meds = report.medicines.filter((m) => m.name.trim());
   const p = report.patient;
+  const L = lang === 'hi' ? HI : EN;
+  // Hindi copy: translated text by key, falling back to the English.
+  const tr = (key: string, english: string) => (lang === 'hi' ? hindiOr(report, key, english) : english);
+  const trLines = (prefix: string, text: string) => lines(text).map((l, i) => tr(`${prefix}.${i}`, l));
   return createPortal(
-    <div className="report-print-root speech-text" aria-hidden="true">
-      {!report.reviewed && <div className="rp-draft">DRAFT — NOT REVIEWED BY THE DOCTOR</div>}
+    <div className="report-print-root speech-text" aria-hidden="true" lang={lang}>
+      {!report.reviewed && <div className="rp-draft">{L.draft}</div>}
       <header className="rp-head">
         <div>
           {clinic.clinicName && <div className="rp-clinic">{clinic.clinicName}</div>}
@@ -62,23 +88,23 @@ export function ReportPrint({ report, clinic }: { report: ClinicalReport; clinic
       </header>
       <div className="rp-patient">
         <span>
-          <b>Patient:</b> {p.name || '—'}
+          <b>{L.patient}:</b> {p.name || '—'}
         </span>
         <span>
-          <b>Age:</b> {p.age || '—'}
+          <b>{L.age}:</b> {p.age || '—'}
         </span>
         <span>
-          <b>Sex:</b> {p.sex || '—'}
+          <b>{L.sex}:</b> {(lang === 'hi' ? sexInHindi(p.sex) : p.sex) || '—'}
         </span>
         <span>
-          <b>Date:</b> {formatDate(report.visitDate)}
+          <b>{L.date}:</b> {formatDate(report.visitDate)}
         </span>
       </div>
 
-      <Block title="Chief complaints" items={lines(report.complaints)} asList />
-      <Block title="History" items={lines(report.history)} />
-      <Block title="Examination" items={lines(report.examination)} />
-      <Block title="Diagnosis" items={report.diagnosis.map((d) => d.text.trim()).filter(Boolean)} />
+      <Block title={L.complaints} items={trLines('complaints', report.complaints)} asList />
+      <Block title={L.history} items={lines(tr('history', report.history.trim()))} />
+      <Block title={L.examination} items={lines(tr('examination', report.examination.trim()))} />
+      <Block title={L.diagnosis} items={report.diagnosis.filter((d) => d.text.trim()).map((d) => tr(`diagnosis.${d.id}`, d.text.trim()))} />
 
       {meds.length > 0 && (
         <div className="rp-block">
@@ -87,11 +113,11 @@ export function ReportPrint({ report, clinic }: { report: ClinicalReport; clinic
             <thead>
               <tr>
                 <th>#</th>
-                <th>Medicine</th>
-                <th>Dose</th>
-                <th>How often</th>
-                <th>When</th>
-                <th>How long</th>
+                <th>{L.medicine}</th>
+                <th>{L.dose}</th>
+                <th>{L.frequency}</th>
+                <th>{L.timing}</th>
+                <th>{L.duration}</th>
               </tr>
             </thead>
             <tbody>
@@ -100,13 +126,13 @@ export function ReportPrint({ report, clinic }: { report: ClinicalReport; clinic
                   <td>{i + 1}</td>
                   <td>
                     <b>{[m.name, m.strength].filter(Boolean).join(' ')}</b>
-                    {m.route && m.route.toLowerCase() !== 'oral' && <div className="rp-sub">{m.route}</div>}
-                    {m.instructions && <div className="rp-sub">{m.instructions}</div>}
+                    {m.route && m.route.toLowerCase() !== 'oral' && <div className="rp-sub">{tr(`med.${m.id}.route`, m.route)}</div>}
+                    {m.instructions && <div className="rp-sub">{tr(`med.${m.id}.instructions`, m.instructions)}</div>}
                   </td>
-                  <td>{m.dose}</td>
-                  <td>{m.frequency}</td>
-                  <td>{m.timing}</td>
-                  <td>{m.duration}</td>
+                  <td>{m.dose && tr(`med.${m.id}.dose`, m.dose)}</td>
+                  <td>{m.frequency && tr(`med.${m.id}.frequency`, m.frequency)}</td>
+                  <td>{m.timing && tr(`med.${m.id}.timing`, m.timing)}</td>
+                  <td>{m.duration && tr(`med.${m.id}.duration`, m.duration)}</td>
                 </tr>
               ))}
             </tbody>
@@ -114,17 +140,17 @@ export function ReportPrint({ report, clinic }: { report: ClinicalReport; clinic
         </div>
       )}
 
-      <Block title="Investigations" items={lines(report.investigations)} asList />
-      <Block title="Advice" items={lines(report.advice)} asList />
+      <Block title={L.investigations} items={trLines('investigations', report.investigations)} asList />
+      <Block title={L.advice} items={trLines('advice', report.advice)} asList />
       {report.followUp.trim() && (
         <div className="rp-block">
-          <b>Follow-up:</b> {report.followUp.trim()}
+          <b>{L.followUp}:</b> {tr('followUp', report.followUp.trim())}
         </div>
       )}
 
       <footer className="rp-sign">
         <div className="rp-line" />
-        <div>{clinic.doctorName ? `${clinic.doctorName} — signature` : "Doctor's signature"}</div>
+        <div>{clinic.doctorName ? `${clinic.doctorName}` : L.signature}</div>
       </footer>
     </div>,
     document.body,

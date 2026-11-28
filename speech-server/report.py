@@ -24,6 +24,14 @@ import re
 import time
 from typing import Protocol
 
+from report_language import (
+    TO_ENGLISH_PROMPT,
+    TO_HINDI_PROMPT,
+    apply_glossary,
+    looks_hinglish,
+    numbers_preserved,
+    repair_medicine,
+)
 from suggest import LANGUAGE_DESCRIPTIONS, SuggestError, _post_json
 
 MAX_TRANSCRIPT_CHARS = 30000
@@ -42,9 +50,18 @@ SYSTEM_PROMPT = """{intro}
 
 Rules:
 - Use ONLY what is said in the transcript. Never add a diagnosis, medicine, dose, test, advice or follow-up that was not said. If something is not mentioned, leave it empty ("" or []).
-- Write the note in clear, concise clinical English. Translate Hindi / Hinglish phrases into English, but copy medicine names, strengths, doses, numbers and durations exactly as said (convert number words to digits, e.g. "do hafte" -> "2 weeks", "paanch din" -> "5 days").
+- Write EVERY field in clear, concise clinical English, even when the dictation is in Hindi or Hinglish. No Hindi or Hinglish words may remain (e.g. "bukhar" -> "fever", "khansi" -> "cough", "gale mein dard" -> "sore throat", "CBC karwa lijiye" -> "CBC"). Only the "source" fields stay in the original words.
+- Copy medicine names, strengths, numbers and durations exactly as said, converting number words to digits (e.g. "do hafte" -> "2 weeks", "paanch din" -> "5 days", "six fifty mg" -> "650 mg").
 - Diagnosis: only what the doctor stated as the diagnosis or impression. Add "(provisional)" only if the doctor said so.
-- Medicines: one entry per medicine. frequency examples: "once daily", "twice daily", "1-0-1", "at night", "SOS". timing examples: "after food", "before food", "empty stomach". route examples: "oral", "topical", "eye drops". Leave a field empty if it was not said.
+- Medicines: one entry per medicine, fields used strictly as follows (leave a field "" if it was not said; never move a value into another field):
+  name: the medicine only, without strength ("Paracetamol")
+  strength: amount of drug per unit ("650 mg", "500 mg", "1%")
+  dose: how much per intake ("1 tablet", "5 ml", "thin layer"); NOT how often, NOT how long
+  frequency: how often ("once a day", "twice a day", "three times a day", "1-0-1", "at night", "when needed")
+  timing: relation to food or time ("after food", "before food", "empty stomach", "at bedtime")
+  duration: for how long ("3 days", "2 weeks")
+  Example: "Paracetamol 650 mg din mein teen baar teen din" -> {{"name": "Paracetamol", "strength": "650 mg", "dose": "", "frequency": "three times a day", "timing": "", "duration": "3 days"}}
+- Investigations: only the test names ("CBC"). Advice: what the patient should do, in English. Follow-up: when to come back.
 - For every diagnosis and medicine, "source" must be the exact words from the transcript it came from (copy them, do not translate).
 - Patient name, age and sex only if they were said.
 - Put anything you could not understand, that seems misheard, or that contradicts itself into "unclear" (quote the transcript words and say briefly what is unclear).
@@ -112,12 +129,12 @@ class OllamaReporter:
     def describe(self) -> dict:
         return {"backend": self.name, "model": self.model, "enabled": True}
 
-    def generate(self, language, transcript, medicines, mode="dictation"):
+    def complete(self, messages: list[dict]) -> dict:
         out = _post_json(
             f"{self.url}/api/chat",
             {
                 "model": self.model,
-                "messages": _messages(language, transcript, medicines, mode),
+                "messages": messages,
                 "stream": False,
                 "format": "json",
                 "keep_alive": "10m",
@@ -127,6 +144,9 @@ class OllamaReporter:
             self.timeout,
         )
         return _parse(out.get("message", {}).get("content", ""))
+
+    def generate(self, language, transcript, medicines, mode="dictation"):
+        return self.complete(_messages(language, transcript, medicines, mode))
 
 
 class OpenAICompatibleReporter:
@@ -139,12 +159,15 @@ class OpenAICompatibleReporter:
         return {"backend": self.name, "model": self.model, "enabled": True}
 
     def generate(self, language, transcript, medicines, mode="dictation"):
+        return self.complete(_messages(language, transcript, medicines, mode))
+
+    def complete(self, messages: list[dict]) -> dict:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else None
         out = _post_json(
             f"{self.url}/v1/chat/completions",
             {
                 "model": self.model,
-                "messages": _messages(language, transcript, medicines, mode),
+                "messages": messages,
                 "temperature": 0,
                 "response_format": {"type": "json_object"},
             },
@@ -279,7 +302,7 @@ def sanitise(raw: dict, transcript: str) -> dict:
     for m in _list(raw.get("medicines"), 25):
         if not isinstance(m, dict) or not _s(m.get("name")):
             continue
-        item = {k: _s(m.get(k), 160) for k in ("name", "strength", "dose", "frequency", "timing", "duration", "route", "instructions")}
+        item = repair_medicine({k: _s(m.get(k), 160) for k in ("name", "strength", "dose", "frequency", "timing", "duration", "route", "instructions")})
         item["source"] = _s(m.get("source"), 300)
         flags = []
         if not _find(item["name"], words, 0.75):
@@ -311,6 +334,112 @@ def sanitise(raw: dict, transcript: str) -> dict:
     }
 
 
+# --------------------------------------------------------------------------- #
+# English throughout (and Hindi on request)
+# --------------------------------------------------------------------------- #
+
+_MED_TEXT = ("dose", "frequency", "timing", "duration", "route", "instructions")
+
+
+def _flatten(report: dict) -> dict[str, str]:
+    """Report text fields (not names, strengths or sources) as key -> text."""
+    flat: dict[str, str] = {}
+    for k in ("history", "examination", "follow_up"):
+        flat[k] = report.get(k, "")
+    for i, c in enumerate(report.get("chief_complaints", [])):
+        flat[f"chief_complaints.{i}.complaint"] = c.get("complaint", "")
+        flat[f"chief_complaints.{i}.duration"] = c.get("duration", "")
+    for i, d in enumerate(report.get("diagnosis", [])):
+        flat[f"diagnosis.{i}.text"] = d.get("text", "")
+    for key in ("investigations", "advice"):
+        for i, v in enumerate(report.get(key, [])):
+            flat[f"{key}.{i}"] = v
+    for i, m in enumerate(report.get("medicines", [])):
+        for f in _MED_TEXT:
+            flat[f"medicines.{i}.{f}"] = m.get(f, "")
+    return {k: v for k, v in flat.items() if v}
+
+
+def _unflatten_into(report: dict, flat: dict[str, str]) -> None:
+    for key, value in flat.items():
+        parts = key.split(".")
+        if len(parts) == 1:
+            report[parts[0]] = value
+        elif len(parts) == 2:
+            report[parts[0]][int(parts[1])] = value
+        else:
+            report[parts[0]][int(parts[1])][parts[2]] = value
+
+
+def _rewrite(reporter, prompt: str, items: dict[str, str]) -> dict[str, str]:
+    if not items or not hasattr(reporter, "complete"):
+        return {}
+    out = reporter.complete(
+        [{"role": "system", "content": prompt}, {"role": "user", "content": json.dumps({"items": items}, ensure_ascii=False)}]
+    )
+    res = out.get("items") if isinstance(out, dict) else None
+    if not isinstance(res, dict):
+        return {}
+    return {k: _s(v, 2000) for k, v in res.items() if k in items and isinstance(v, str) and v.strip()}
+
+
+def make_english(reporter, report: dict) -> dict:
+    """Leaves no Hindi/Hinglish in the report's English fields.
+
+    Single words go through the glossary; whole phrases that are still Hinglish
+    are rewritten by the model in one small extra request. A rewrite that
+    changes any number is rejected. Anything left over is listed under
+    "unclear" so the doctor sees it.
+    """
+    flat = _flatten(report)
+    pending = {k: v for k, v in flat.items() if looks_hinglish(v)}
+    result = {k: apply_glossary(v) for k, v in flat.items() if k not in pending}
+    rewritten: dict[str, str] = {}
+    if pending:
+        try:
+            rewritten = _rewrite(reporter, TO_ENGLISH_PROMPT, pending)
+        except SuggestError:
+            rewritten = {}
+    for k, original in pending.items():
+        new = rewritten.get(k)
+        new = apply_glossary(new if new and numbers_preserved(original, new) else original)
+        if looks_hinglish(new):
+            report["unclear"].append(f"Not translated to English: \u201c{original}\u201d")
+        result[k] = new
+    _unflatten_into(report, result)
+    return report
+
+
+MAX_TRANSLATE_ITEMS = 120
+
+
+def run_translate(reporter: Reporter, body: dict) -> dict:
+    """Translates report text items (key -> English) into Hindi for the patient."""
+    if body.get("target") != "hi":
+        raise ValueError("target must be hi")
+    items = body.get("items")
+    if not isinstance(items, dict) or not items:
+        raise ValueError("items must be a non-empty object")
+    clean = {str(k)[:80]: v[:1000] for k, v in list(items.items())[:MAX_TRANSLATE_ITEMS] if isinstance(v, str) and v.strip()}
+    started = time.perf_counter()
+    translated = _rewrite(reporter, TO_HINDI_PROMPT, clean)
+    out: dict[str, str] = {}
+    kept_english: list[str] = []
+    for k, english in clean.items():
+        hindi = translated.get(k)
+        # A translation that changes a number (dose, duration…) is not used.
+        if hindi and numbers_preserved(english, hindi):
+            out[k] = hindi
+        else:
+            kept_english.append(k)
+    return {
+        "items": out,
+        "kept_english": kept_english,
+        "model": reporter.describe().get("model"),
+        "llm_ms": int((time.perf_counter() - started) * 1000),
+    }
+
+
 def run_report(reporter: Reporter, body: dict) -> dict:
     language = body.get("language")
     if language not in LANGUAGE_DESCRIPTIONS:
@@ -327,8 +456,9 @@ def run_report(reporter: Reporter, body: dict) -> dict:
         raise ValueError("mode must be dictation or conversation")
     started = time.perf_counter()
     raw = reporter.generate(language, transcript, medicines, mode)
+    report = make_english(reporter, sanitise(raw, transcript))
     return {
-        "report": sanitise(raw, transcript),
+        "report": report,
         "model": reporter.describe().get("model"),
         "llm_ms": int((time.perf_counter() - started) * 1000),
         "mode": mode,

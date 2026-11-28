@@ -164,6 +164,26 @@ export class SpeechServerClient {
     return (await res.json()) as { report: ServerReport; model: string | null; llm_ms: number };
   }
 
+  /** Translates report text items (English) into Hindi on the server's local language model. */
+  async translate(
+    items: Record<string, string>,
+    signal?: AbortSignal,
+  ): Promise<{ items: Record<string, string>; kept_english: string[]; model: string | null }> {
+    const res = await this.request(
+      '/v1/translate',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'hi', items }) },
+      signal,
+      REPORT_TIMEOUT_MS,
+    );
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+      if (res.status === 401) throw new SpeechError('auth', 'The speech server rejected the access token.');
+      if (res.status === 404) throw new SpeechError('not-configured', 'This speech server is too old for translation. Update it (git pull) and restart it.');
+      throw new SpeechError('server', body?.error?.message ?? `Translation failed (HTTP ${res.status}).`);
+    }
+    return (await res.json()) as { items: Record<string, string>; kept_english: string[]; model: string | null };
+  }
+
   async transcribe(
     wav: Blob,
     language: SpeechLanguage,

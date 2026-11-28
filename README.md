@@ -425,6 +425,10 @@ Dictate the whole consultation (complaints, history, findings, diagnosis, medici
 - Until **"I have reviewed and corrected this report"** is ticked, printouts say **DRAFT — NOT REVIEWED BY THE DOCTOR**.
 - If the transcript changes after the report was made, a banner offers **Create again**. Patient details you typed are kept.
 
+**Language.** The report is always written in **English**, even from Hindi or Hinglish dictation. The server checks every text field: common Hinglish clinical words are replaced (bukhar → fever, khansi → cough…), and any phrase that is still Hinglish is rewritten in English by the model in a small second request (rejected if it changes a number). Anything left over is listed under *Please check*. Misplaced medicine fields are put back (e.g. "3 times a day" in the dose column, "650 mg" inside the name), and a badly misheard medicine name gets a *Did you mean …?* suggestion from the medicine dictionary.
+
+**Hindi copy.** The **English | हिन्दी** switch on the report makes a Hindi copy for the patient, translated from the English report by the local model (`POST /v1/translate`). Medicine names, test names and numbers stay as written; a line whose translation changed a number stays in English and is marked. The Hindi copy can be edited and prints in Hindi when selected. English stays the main version: if it changes, the Hindi copy is marked out of date until you translate again.
+
 **Print / PDF** uses the browser's print dialog (A4): print on paper, or choose *Save as PDF*. The clinic name, address, phone, doctor's name, qualification and registration number are entered once under **Clinic & doctor details**, saved on this device. **Copy** gives a plain-text version. The report is saved with the dictation, and ClinicFlow receives it in `VoiceSnapshot.report`.
 
 Setup (speech server machine):
