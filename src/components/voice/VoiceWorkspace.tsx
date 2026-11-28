@@ -107,7 +107,8 @@ export function VoiceWorkspace({ active, onRecordingChange }: Props) {
     <div className="flex h-full flex-col">
       <WorkspaceHeader
         title={status?.title ?? ''}
-        documentsLabel="Dictations"
+        documentsLabel="Consultations"
+        newLabel="New consultation"
         onOpenDocuments={() => setDrawer(true)}
         onNewDocument={() => void newDocument()}
         onRename={(t) => docId && void rename(docId, t)}
@@ -140,7 +141,7 @@ export function VoiceWorkspace({ active, onRecordingChange }: Props) {
       <DocumentManager
         open={drawer}
         storage={storage}
-        heading="Dictations"
+        heading="Consultations"
         countLabel={(n) => `${n} recording${n === 1 ? '' : 's'}`}
         footer="Transcripts (and audio, if you chose to keep it) are stored only on this device. Deleting a dictation also deletes its recordings."
         currentId={docId ?? ''}

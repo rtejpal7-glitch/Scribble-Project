@@ -84,7 +84,7 @@ export function DocumentManager(p: Props) {
   return (
     <>
       <div
-        className={`fixed inset-0 z-40 bg-slate-900/20 transition-opacity ${p.open ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
+        className={`fixed inset-0 z-40 bg-black/35 transition-opacity ${p.open ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
         onClick={p.onClose}
         aria-hidden="true"
       />

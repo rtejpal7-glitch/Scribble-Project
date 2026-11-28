@@ -212,7 +212,7 @@ export function TextOutputPanel(props: Props) {
           trigger={() => (
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[12.5px] font-medium text-white hover:bg-slate-800"
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-semibold text-slate-600 ring-1 ring-slate-200 ring-inset hover:bg-slate-100"
             >
               {exporting ? <Spinner /> : <DownloadIcon size={15} />} Export <ChevronDownIcon size={14} />
             </button>

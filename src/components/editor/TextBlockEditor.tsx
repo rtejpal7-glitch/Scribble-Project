@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TextBlock } from '../../types/document';
 import { SparklesIcon, UndoIcon } from '../common/icons';
 import { replaceWord } from '../../sync/textSync';
@@ -30,6 +30,20 @@ function AutoTextarea({
     el.style.height = '0px';
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
+  // Re-measure when the width changes (rotating the iPad, resizing panes, fonts loading).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      el.style.height = '0px';
+      el.style.height = `${el.scrollHeight}px`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <textarea
       ref={ref}

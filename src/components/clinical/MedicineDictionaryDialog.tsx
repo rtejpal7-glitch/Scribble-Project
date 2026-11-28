@@ -47,7 +47,7 @@ export function MedicineDictionaryDialog({ open, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-end justify-center bg-slate-900/25 sm:items-center sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[95] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-labelledby="med-title" className="flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-2xl border border-slate-200 bg-white shadow-xl sm:rounded-2xl">
         <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-3.5">
           <PillIcon size={17} />

@@ -30,32 +30,32 @@ function SentenceSuggestionImpl({ text, suggestion, reason, onApply, onDismiss }
   }, [text, suggestion]);
 
   return (
-    <div className="mt-1 mb-1.5 ml-12 rounded-lg bg-blue-50 px-2.5 py-2 text-[13px] text-blue-950 ring-1 ring-blue-200 ring-inset" data-testid="sentence-suggestion">
-      <div className="text-[11.5px] font-medium text-blue-800">Possibly misheard — did you mean:</div>
-      <p className="speech-text mt-0.5 leading-relaxed">
+    <div
+      className="relative mt-1 mb-2 ml-12 rounded-xl bg-white px-3.5 py-3 text-[13px] text-slate-800 shadow-[0_6px_20px_-6px_rgb(23_32_54/0.22)] ring-1 ring-amber-300"
+      data-testid="sentence-suggestion"
+    >
+      <span className="absolute -top-[6px] right-5 h-3 w-3 rotate-45 border-t border-l border-amber-300 bg-white" aria-hidden="true" />
+      <div className="text-[12.5px] font-semibold text-amber-800">This may have been misheard. Did you mean:</div>
+      <p className="speech-text mt-1 text-[15px] leading-relaxed">
         {ops.map((o, i) =>
           o.op === 'del' ? null : (
-            <span key={i} className={o.op === 'ok' ? '' : 'rounded bg-blue-200/70 px-0.5 font-semibold'}>
+            <span key={i} className={o.op === 'ok' ? '' : 'rounded bg-amber-100 px-0.5 font-semibold text-amber-950'}>
               {o.word}{' '}
             </span>
           ),
         )}
       </p>
-      {reason && <p className="mt-0.5 text-[11.5px] text-blue-800/80">{reason}</p>}
+      {reason && <p className="mt-1 text-[12px] text-slate-500">{reason}</p>}
       {warnings.length > 0 && (
         <p className="mt-1 rounded bg-amber-100 px-1.5 py-0.5 text-[12px] font-medium text-amber-900">
-          ⚠ This suggestion {warnings.join(' and ')} — check carefully before applying.
+          ⚠ This suggestion {warnings.join(' and ')}. Check carefully before using it.
         </p>
       )}
-      <div className="mt-1.5 flex gap-2">
-        <button
-          type="button"
-          onClick={() => onApply(suggestion)}
-          className="rounded-md bg-blue-600 px-2.5 py-1 text-[12.5px] font-medium text-white hover:bg-blue-700"
-        >
+      <div className="mt-2.5 flex gap-2">
+        <button type="button" onClick={() => onApply(suggestion)} className="btn-primary h-8 px-3 text-[12.5px]">
           Use suggestion
         </button>
-        <button type="button" onClick={onDismiss} className="rounded-md px-2.5 py-1 text-[12.5px] font-medium text-blue-800 hover:bg-blue-100">
+        <button type="button" onClick={onDismiss} className="btn-secondary h-8 px-3 text-[12.5px]">
           Keep as is
         </button>
       </div>

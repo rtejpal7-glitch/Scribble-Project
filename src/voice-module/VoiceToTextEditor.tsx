@@ -14,6 +14,9 @@ import { useSpeechRecognition, type RecorderPhase } from '../hooks/useSpeechReco
 import { useSentenceCheck } from '../hooks/useSentenceCheck';
 import { useReportGenerator } from '../hooks/useReportGenerator';
 import { ReportPanel } from '../components/report/ReportPanel';
+import { ConsultationModeSelector } from '../components/voice/ConsultationModeSelector';
+import { textHash } from '../clinical/report';
+import type { ReportStage } from '../components/voice/RecordingStatus';
 import { useAutosave, type SaveStatus } from '../hooks/useAutosave';
 import { useMediaQuery, useOnlineStatus } from '../hooks/useOnlineStatus';
 import { buildVoiceSnapshot, transcriptText } from '../state/voiceText';
@@ -84,6 +87,8 @@ function VoiceInner(props: VoiceToTextEditorProps) {
   const confirm = useConfirm();
   const online = useOnlineStatus();
   const wide = useMediaQuery('(min-width: 900px)');
+  // Wide screens show the transcript and the live report side by side.
+  const split = useMediaQuery('(min-width: 1240px)');
   const [settings, setSettings] = useState<SpeechSettings>(loadSpeechSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -112,8 +117,19 @@ function VoiceInner(props: VoiceToTextEditorProps) {
   const speech = useSpeechRecognition({ provider, providerReason: reason, settings, storage, stateRef, dispatch });
   const live = speech.phase !== 'idle';
   const sentenceCheck = useSentenceCheck(doc, dispatch, settings, speech.pending > 0);
-  const reportGen = useReportGenerator(stateRef, dispatch, settings);
+  const reportGen = useReportGenerator(stateRef, dispatch, settings, doc, {
+    recording: speech.phase === 'recording' || speech.phase === 'paused',
+    pending: speech.pending,
+  });
   const [reportOpen, setReportOpen] = useState(false);
+  const finalHash = useMemo(() => (doc ? textHash(transcriptText(doc.segments.filter((s) => s.status === 'final'))) : ''), [doc]);
+  const updateSettings = useCallback((patch: Partial<SpeechSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSpeechSettings(next);
+      return next;
+    });
+  }, []);
 
   const cbs = useRef(props);
   cbs.current = props;
@@ -246,9 +262,25 @@ function VoiceInner(props: VoiceToTextEditorProps) {
   const httpsBlocked =
     typeof location !== 'undefined' && location.protocol === 'https:' && settings.engine === 'server' && settings.serverUrl.startsWith('http:');
   const hasFinal = doc.segments.some((s) => s.source === 'speech' && s.status === 'final');
+  const report = doc.report;
+  const reportFresh = !!report && report.transcriptHash === finalHash;
+  const reportStage: { stage: ReportStage; detail?: string } = reportGen.unavailableReason
+    ? { stage: 'off', detail: 'Needs the speech server (voice settings)' }
+    : reportGen.status === 'generating'
+      ? { stage: 'writing', detail: reportGen.auto ? 'From everything said so far' : 'Creating the report…' }
+      : reportGen.status === 'error'
+        ? { stage: 'error', detail: 'Use Create report to try again' }
+        : report && reportFresh
+          ? { stage: 'ready', detail: report.edited ? 'Includes your edits' : undefined }
+          : report && report.edited
+            ? { stage: 'stale', detail: 'You edited it, so it no longer updates by itself' }
+            : reportGen.liveEnabled
+              ? { stage: 'waiting', detail: report ? 'Updates after the next pause' : reportGen.enoughSpeech ? 'Starting…' : 'Starts after a few sentences' }
+              : { stage: report ? 'stale' : 'off', detail: 'Live report is off. Use Create report' };
 
   const controls = (
-    <div className={`space-y-4 ${wide ? 'p-5' : 'p-4'}`}>
+    <div className={`space-y-5 ${wide ? 'p-5' : 'p-4'}`}>
+      <ConsultationModeSelector value={settings.consultationMode} onChange={(consultationMode) => updateSettings({ consultationMode })} />
       <LanguageSelector
         value={doc.language}
         onChange={(language) => dispatch({ type: 'setLanguage', language })}
@@ -335,16 +367,17 @@ function VoiceInner(props: VoiceToTextEditorProps) {
         interim={speech.interim}
         hasFinal={hasFinal}
         permission={speech.permission}
+        report={reportStage}
       />
 
-      <div className="rounded-xl border border-slate-200 bg-white p-3 text-[12.5px]">
+      <div className="border-t border-slate-200 pt-4 text-[12.5px]">
         <div className="flex items-center gap-2">
           <span
             className={`h-2 w-2 rounded-full ${available ? (caps?.thirdParty ? 'bg-amber-500' : 'bg-emerald-500') : 'bg-slate-300'}`}
             aria-hidden="true"
           />
           <span className="flex-1 font-medium text-slate-800">{provider?.displayName ?? 'No engine'}</span>
-          <button className="font-medium text-blue-700 hover:underline" onClick={() => setSettingsOpen(true)}>
+          <button className="font-semibold text-blue-700 hover:underline" onClick={() => setSettingsOpen(true)} data-testid="voice-settings">
             Settings
           </button>
         </div>
@@ -442,7 +475,7 @@ function VoiceInner(props: VoiceToTextEditorProps) {
         dispatch({ type: 'setReviews', reviews: [{ segmentId, forText: text, suggestion: null }] });
       }}
       onDismissSuggestion={(segmentId) => dispatch({ type: 'dismissReview', segmentId })}
-      onOpenReport={() => setReportOpen(true)}
+      onOpenReport={split ? undefined : () => setReportOpen(true)}
       hasReport={!!doc.report}
       reportBusy={reportGen.status === 'generating'}
       onDeleteAudio={async (r) => {
@@ -460,38 +493,46 @@ function VoiceInner(props: VoiceToTextEditorProps) {
     />
   );
 
+  const reportPanel = (withBack: boolean) => (
+    <ReportPanel
+      doc={doc}
+      generator={reportGen}
+      pending={speech.pending}
+      recording={live}
+      stage={reportStage}
+      onChange={(r) => dispatch({ type: 'setReport', report: r })}
+      onBack={withBack ? () => setReportOpen(false) : undefined}
+      onCopy={copyToClipboard}
+      confirm={confirm}
+    />
+  );
+
   return (
-    <div className={`voice-editor flex h-full min-h-0 w-full bg-panel ${wide ? 'flex-row' : 'flex-col'} ${props.className ?? ''}`}>
+    <div className={`voice-editor flex h-full min-h-0 w-full bg-canvas ${wide ? 'flex-row' : 'flex-col'} ${props.className ?? ''}`}>
       <aside
-        className={`shrink-0 overflow-y-auto overscroll-contain ${wide ? 'w-[340px] border-r border-slate-200' : 'max-h-[48%] border-b border-slate-200'}`}
+        className={`shrink-0 overflow-y-auto overscroll-contain bg-panel ${wide ? 'w-[316px] border-r border-slate-200' : 'max-h-[48%] border-b border-slate-200'}`}
         aria-label="Recording controls"
       >
         {controls}
       </aside>
-      <section className="min-h-0 min-w-0 flex-1">
-        {reportOpen ? (
-          <ReportPanel
-            doc={doc}
-            generator={reportGen}
-            pending={speech.pending}
-            onChange={(report) => dispatch({ type: 'setReport', report })}
-            onBack={() => setReportOpen(false)}
-            onCopy={copyToClipboard}
-            confirm={confirm}
-          />
-        ) : (
-          panel
-        )}
-      </section>
+      {split ? (
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <section className="min-h-0 min-w-0 flex-[1_1_0] border-r border-slate-200" aria-label="Transcript">
+            {panel}
+          </section>
+          <section className="min-h-0 min-w-0 flex-[1.15_1_0]" aria-label="Report">
+            {reportPanel(false)}
+          </section>
+        </div>
+      ) : (
+        <section className="min-h-0 min-w-0 flex-1">{reportOpen ? reportPanel(true) : panel}</section>
+      )}
       <VoiceSettingsDialog
         open={settingsOpen}
         settings={settings}
         recording={live}
         onClose={() => setSettingsOpen(false)}
-        onSave={(s) => {
-          saveSpeechSettings(s);
-          setSettings(s);
-        }}
+        onSave={(s) => updateSettings(s)}
       />
     </div>
   );

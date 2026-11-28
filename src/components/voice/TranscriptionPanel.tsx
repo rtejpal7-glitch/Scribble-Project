@@ -61,6 +61,12 @@ const ParagraphIcon = () => (
     <path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13" />
   </svg>
 );
+/** Four-point sparkle: marks a sentence with a suggested correction. */
+export const SparkleIcon = ({ size = 15 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 1.5c.5 5.6 4.9 10 10.5 10.5-5.6.5-10 4.9-10.5 10.5C11.5 16.9 7.1 12.5 1.5 12 7.1 11.5 11.5 7.1 12 1.5Z" />
+  </svg>
+);
 const PlayIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M7 4.5v15l12-7.5Z" />
@@ -79,7 +85,9 @@ function SegmentImpl({
   props: TranscriptionPanelProps;
 }) {
   const [retrying, setRetrying] = useState(false);
+  const [showSuggestion, setShowSuggestion] = useState(false);
   const time = seg.startMs !== null ? formatDuration(seg.startMs) : null;
+  const hasSuggestion = !!seg.review?.suggestion && seg.review.forText === seg.text && !seg.review.dismissed;
   if (seg.status === 'failed') {
     return (
       <div className={`${seg.paragraphStart ? 'mt-4' : 'mt-1'} rounded-lg bg-red-50 px-3 py-2 text-[13px] text-red-900 ring-1 ring-red-200 ring-inset`}>
@@ -112,11 +120,11 @@ function SegmentImpl({
   return (
     <div className={seg.paragraphStart ? 'mt-4 first:mt-0' : ''} data-segment-id={seg.id}>
       <div
-        className={`group relative flex gap-2 rounded-md border-l-2 pr-1 transition-colors focus-within:bg-blue-50/40 hover:bg-slate-50 ${
+        className={`group relative flex gap-2.5 rounded-lg border-l-2 pr-1 transition-colors focus-within:bg-blue-50/50 hover:bg-slate-50 ${
           seg.edited || seg.source === 'typed' ? 'border-amber-400' : 'border-transparent'
         }`}
       >
-        <span className="w-10 shrink-0 pt-[7px] text-right font-mono text-[10.5px] text-slate-400 tabular-nums select-none">
+        <span className="w-10 shrink-0 pt-[8px] text-right text-[11px] font-medium text-slate-400 tabular-nums select-none">
           {seg.source === 'typed' ? 'typed' : time}
         </span>
         <AutoTextarea
@@ -124,8 +132,23 @@ function SegmentImpl({
           onChange={(v) => props.onEdit(seg.id, v)}
           aria-label={seg.source === 'typed' ? 'Typed text' : 'Transcribed text'}
           placeholder={seg.source === 'typed' ? 'Type here…' : ''}
-          className="speech-text min-w-0 flex-1 py-[3px] text-[15.5px] leading-[1.65] text-slate-800 placeholder:text-slate-300"
+          className="speech-text min-w-0 flex-1 py-[3px] text-[16px] leading-[1.7] text-slate-800 placeholder:text-slate-300"
         />
+        {hasSuggestion && (
+          <button
+            type="button"
+            onClick={() => setShowSuggestion((v) => !v)}
+            aria-expanded={showSuggestion}
+            aria-label={showSuggestion ? 'Hide suggested correction' : 'Show suggested correction'}
+            title="This sentence may have been misheard. Tap to see a suggestion."
+            data-testid="suggestion-star"
+            className={`suggestion-star mt-[3px] flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
+              showSuggestion ? 'bg-marigold-500 text-white' : 'text-marigold-500 hover:bg-marigold-50'
+            }`}
+          >
+            <SparkleIcon />
+          </button>
+        )}
         <div className="flex shrink-0 items-start gap-0.5 pt-0.5 opacity-100 transition-opacity md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100">
           {hasAudio && (
             <button
@@ -158,13 +181,19 @@ function SegmentImpl({
           </button>
         </div>
       </div>
-      {seg.review?.suggestion && seg.review.forText === seg.text && !seg.review.dismissed && (
+      {hasSuggestion && showSuggestion && (
         <SentenceSuggestion
           text={seg.text}
-          suggestion={seg.review.suggestion}
-          reason={seg.review.reason}
-          onApply={(t) => props.onApplySuggestion(seg.id, t)}
-          onDismiss={() => props.onDismissSuggestion(seg.id)}
+          suggestion={seg.review!.suggestion!}
+          reason={seg.review!.reason}
+          onApply={(t) => {
+            setShowSuggestion(false);
+            props.onApplySuggestion(seg.id, t);
+          }}
+          onDismiss={() => {
+            setShowSuggestion(false);
+            props.onDismissSuggestion(seg.id);
+          }}
         />
       )}
       <MedicineSuggestions text={seg.text} onReplace={(t) => props.onEdit(seg.id, t)} className="mt-1 mb-1.5 ml-12" />
@@ -182,9 +211,9 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
   const empty = doc.segments.length === 0 && !props.interim;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-1 border-b border-slate-200 px-2 py-1">
-        <h2 className="mr-1 px-1 text-[13.5px] font-semibold text-slate-800">Transcript</h2>
+    <div className="@container flex h-full min-h-0 flex-col bg-white">
+      <div className="flex h-12 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-slate-200 bg-chrome px-2 no-scrollbar">
+        <h2 className="mr-1 px-1 text-[14px] font-semibold text-slate-900">Transcript</h2>
         <IconButton label="Undo" disabled={!props.canUndo} onClick={props.onUndo}>
           <UndoIcon />
         </IconButton>
@@ -214,7 +243,7 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
                 <path d="M14 3v5h5M9 13h6M9 17h4" />
               </svg>
             )}
-            <span className="hidden sm:inline">{props.reportBusy ? 'Writing report…' : props.hasReport ? 'Report' : 'Create report'}</span>
+            <span className="hidden @lg:inline">{props.reportBusy ? 'Writing report…' : props.hasReport ? 'Report' : 'Create report'}</span>
           </button>
         )}
         <button
@@ -233,7 +262,7 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
               <path d="M3 7h18M3 12h18M13 17h8" />
             </svg>
           )}
-          <span className="hidden lg:inline">{props.sentenceCheck.status === 'checking' ? 'Checking…' : 'Check sentences'}</span>
+          <span className="hidden @2xl:inline">{props.sentenceCheck.status === 'checking' ? 'Checking…' : 'Check sentences'}</span>
         </button>
         <button
           type="button"
@@ -245,12 +274,12 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
           className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-slate-600 hover:bg-slate-100"
         >
           {copied === 'ok' ? <CheckIcon size={15} className="text-emerald-600" /> : <CopyIcon size={15} />}
-          <span className="hidden lg:inline">{copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}</span>
+          <span className="hidden @2xl:inline">{copied === 'ok' ? 'Copied' : copied === 'fail' ? 'Copy failed' : 'Copy'}</span>
         </button>
         <Menu
           trigger={() => (
-            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-[12.5px] font-medium text-white hover:bg-slate-800">
-              {busy ? <Spinner /> : <DownloadIcon size={15} />} Export <ChevronDownIcon size={14} />
+            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100" aria-label="Export">
+              {busy ? <Spinner /> : <DownloadIcon size={15} />} <span className="hidden @2xl:inline">Export</span> <ChevronDownIcon size={14} />
             </button>
           )}
           items={(['txt', 'pdf'] as const).map((k) => ({
@@ -277,9 +306,14 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5" data-testid="transcript">
         {empty ? (
-          <div className="mx-auto mt-10 max-w-sm text-center text-[14px] leading-relaxed text-slate-400">
-            Press the microphone and speak. Text appears here as you talk: provisional words in grey, confirmed text in black.
-            You can edit everything afterwards.
+          <div className="mx-auto mt-14 max-w-sm text-center">
+            <svg width="44" height="44" viewBox="0 0 48 48" className="mx-auto text-slate-300" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 24h3M13 16v16M20 10v28M27 18v12M34 13v22M41 22v4" />
+            </svg>
+            <p className="mt-3 text-[15px] font-semibold text-slate-700">Nothing recorded yet</p>
+            <p className="mt-1 text-[13.5px] leading-relaxed text-slate-500">
+              Start recording and talk as you normally would. Each sentence appears here once it's recognised; grey words are still being worked out. You can edit everything.
+            </p>
           </div>
         ) : (
           <div className="mx-auto max-w-3xl">
@@ -294,8 +328,8 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
             ))}
             {props.interim && (
               <div className="mt-1 flex gap-2" aria-live="polite">
-                <span className="w-10 shrink-0 pt-[7px] text-right text-[10.5px] text-blue-500">…</span>
-                <p className="speech-text flex-1 py-[3px] text-[15.5px] leading-[1.65] text-slate-400 italic" data-testid="interim">
+                <span className="w-10 shrink-0 pt-[8px] text-right text-[11px] text-blue-500">…</span>
+                <p className="speech-text flex-1 py-[3px] text-[16px] leading-[1.7] text-slate-400" data-testid="interim">
                   {props.interim}
                 </p>
               </div>
@@ -313,7 +347,8 @@ export function TranscriptionPanel(props: TranscriptionPanelProps) {
             aria-expanded={showRecordings}
           >
             <ChevronDownIcon size={14} className={showRecordings ? '' : '-rotate-90'} />
-            Recordings ({doc.recordings.length}) · {doc.recordings.filter((r) => r.audioStored).length} with audio kept
+            {doc.recordings.length} recording{doc.recordings.length === 1 ? '' : 's'}
+            {doc.recordings.some((r) => r.audioStored) ? `, ${doc.recordings.filter((r) => r.audioStored).length} with audio kept` : ''}
           </button>
           {showRecordings && (
             <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">

@@ -48,7 +48,7 @@ function isLoopback(url: string): boolean {
   }
 }
 
-import type { ServerReport } from '../../types/report';
+import type { ConsultationMode, ServerReport } from '../../types/report';
 
 /** HTTP client for speech-server/server.py. The token is entered by the user and stays in this browser. */
 export class SpeechServerClient {
@@ -139,14 +139,14 @@ export class SpeechServerClient {
   async report(
     language: SpeechLanguage,
     transcript: string,
-    options: { medicines?: string[]; signal?: AbortSignal } = {},
+    options: { medicines?: string[]; signal?: AbortSignal; mode?: ConsultationMode } = {},
   ): Promise<{ report: ServerReport; model: string | null; llm_ms: number }> {
     const res = await this.request(
       '/v1/report',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language, transcript, medicines: options.medicines ?? [] }),
+        body: JSON.stringify({ language, transcript, medicines: options.medicines ?? [], mode: options.mode ?? 'dictation' }),
       },
       options.signal,
       REPORT_TIMEOUT_MS,

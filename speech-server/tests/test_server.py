@@ -168,6 +168,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["model"], "stub-report")
         self.assertEqual(self._json("/v1/report", {"language": "hinglish", "transcript": "  "})[0], 400)
         self.assertEqual(self._json("/v1/report", {"language": "xx", "transcript": "a"})[0], 400)
+        self.assertEqual(self._json("/v1/report", {"language": "hinglish", "transcript": "a", "mode": "x"})[0], 400)
+        status, _, body = self._json("/v1/report", {"language": "hinglish", "transcript": transcript, "mode": "conversation"})
+        self.assertEqual((status, body["mode"]), (200, "conversation"))
         status, _, _ = self.req("POST", "/v1/report", b"{}", {"Authorization": "Bearer nope"})
         self.assertEqual(status, 401)
         _, _, health = self.req("GET", "/v1/health")
@@ -175,6 +178,16 @@ class ServerTest(unittest.TestCase):
 
 
 class TextTest(unittest.TestCase):
+    def test_report_prompt_modes(self):
+        from report import _messages
+
+        dictation = _messages("hinglish", "x", [], "dictation")[0]["content"]
+        conversation = _messages("hinglish", "x", [], "conversation")[0]["content"]
+        self.assertIn("doctor dictating", dictation)
+        self.assertIn("WITHOUT speaker labels", conversation)
+        self.assertIn("ONLY from what the doctor says", conversation)
+        self.assertIn('"medicines"', conversation)  # shared schema
+
     def test_report_grounding_helpers(self):
         words = _norm_text("Tab. Paracetamol 650 mg din mein teen baar, ३ दिन").split()
         self.assertTrue(_find("paracetamol", words, 0.75))

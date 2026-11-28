@@ -28,8 +28,17 @@ from suggest import LANGUAGE_DESCRIPTIONS, SuggestError, _post_json
 
 MAX_TRANSCRIPT_CHARS = 30000
 
-SYSTEM_PROMPT = """You turn a doctor's dictated consultation into a structured clinical note.
-The text comes from automatic speech recognition, so it can contain misheard words and rough grammar. Language of the dictation: {language}.
+DICTATION_INTRO = """You turn a doctor's dictated consultation into a structured clinical note.
+The text is the doctor dictating. It comes from automatic speech recognition, so it can contain misheard words and rough grammar. Language: {language}."""
+
+CONVERSATION_INTRO = """You turn a recorded consultation into a structured clinical note.
+The text is a conversation between a doctor and a patient (sometimes a relative or attendant too), recorded by automatic speech recognition WITHOUT speaker labels, so it can contain misheard words and rough grammar. Language: {language}.
+Work out who is speaking from what is said: the doctor asks questions, examines, explains, diagnoses and prescribes; the patient describes symptoms, their duration and history.
+- Chief complaints and history come from what the patient (or attendant) reports and the doctor's questions they answer.
+- Diagnosis, medicines, investigations, advice and follow-up come ONLY from what the doctor says. A patient's own guess (e.g. "mujhe lagta hai typhoid hai") is history, not a diagnosis, unless the doctor confirms it.
+- Ignore greetings and small talk."""
+
+SYSTEM_PROMPT = """{intro}
 
 Rules:
 - Use ONLY what is said in the transcript. Never add a diagnosis, medicine, dose, test, advice or follow-up that was not said. If something is not mentioned, leave it empty ("" or []).
@@ -57,15 +66,20 @@ class Reporter(Protocol):
 
     def describe(self) -> dict: ...
 
-    def generate(self, language: str, transcript: str, medicines: list[str]) -> dict: ...
+    def generate(self, language: str, transcript: str, medicines: list[str], mode: str = "dictation") -> dict: ...
 
 
-def _messages(language: str, transcript: str, medicines: list[str]) -> list[dict]:
+MODES = ("dictation", "conversation")
+
+
+def _messages(language: str, transcript: str, medicines: list[str], mode: str = "dictation") -> list[dict]:
     user = {"transcript": transcript}
     if medicines:
         user["known_medicine_names"] = medicines[:300]
+    lang = LANGUAGE_DESCRIPTIONS.get(language, language)
+    intro = (CONVERSATION_INTRO if mode == "conversation" else DICTATION_INTRO).format(language=lang)
     return [
-        {"role": "system", "content": SYSTEM_PROMPT.format(language=LANGUAGE_DESCRIPTIONS.get(language, language))},
+        {"role": "system", "content": SYSTEM_PROMPT.format(intro=intro)},
         {"role": "user", "content": json.dumps(user, ensure_ascii=False)},
     ]
 
@@ -98,12 +112,12 @@ class OllamaReporter:
     def describe(self) -> dict:
         return {"backend": self.name, "model": self.model, "enabled": True}
 
-    def generate(self, language, transcript, medicines):
+    def generate(self, language, transcript, medicines, mode="dictation"):
         out = _post_json(
             f"{self.url}/api/chat",
             {
                 "model": self.model,
-                "messages": _messages(language, transcript, medicines),
+                "messages": _messages(language, transcript, medicines, mode),
                 "stream": False,
                 "format": "json",
                 "keep_alive": "10m",
@@ -124,13 +138,13 @@ class OpenAICompatibleReporter:
     def describe(self) -> dict:
         return {"backend": self.name, "model": self.model, "enabled": True}
 
-    def generate(self, language, transcript, medicines):
+    def generate(self, language, transcript, medicines, mode="dictation"):
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else None
         out = _post_json(
             f"{self.url}/v1/chat/completions",
             {
                 "model": self.model,
-                "messages": _messages(language, transcript, medicines),
+                "messages": _messages(language, transcript, medicines, mode),
                 "temperature": 0,
                 "response_format": {"type": "json_object"},
             },
@@ -308,10 +322,14 @@ def run_report(reporter: Reporter, body: dict) -> dict:
     if len(transcript) > MAX_TRANSCRIPT_CHARS:
         raise ValueError(f"transcript is longer than {MAX_TRANSCRIPT_CHARS} characters")
     medicines = [m[:60] for m in body.get("medicines", []) if isinstance(m, str)][:300]
+    mode = body.get("mode", "dictation")
+    if mode not in MODES:
+        raise ValueError("mode must be dictation or conversation")
     started = time.perf_counter()
-    raw = reporter.generate(language, transcript, medicines)
+    raw = reporter.generate(language, transcript, medicines, mode)
     return {
         "report": sanitise(raw, transcript),
         "model": reporter.describe().get("model"),
         "llm_ms": int((time.perf_counter() - started) * 1000),
+        "mode": mode,
     }

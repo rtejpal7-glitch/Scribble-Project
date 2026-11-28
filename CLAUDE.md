@@ -11,14 +11,19 @@
 A web app (PWA) with two independent, reusable workspaces:
 - **Handwriting to Text:** Apple Pencil on iPad Safari. Recognition by MyScript through a secure Vercel function (`api/recognize.ts`). Erasing ink updates the text.
 - **Voice to Text:** Indian English, Hindi and Hinglish (code-switched Hindi/English in Roman script, **never translated**). Recognised by a **self-hosted speech server** (`speech-server/`, faster-whisper) running on the doctor's PC, or optionally by the browser's speech engine.
-  - Extras: sentence check (local LLM suggests fixes for misheard sentences), medicine dictionary check, and **consultation report** (local LLM turns the dictated consultation into a clinical note + prescription, with grounding checks; editable; print/PDF).
+  - Extras: sentence check (local LLM suggests fixes for misheard sentences, shown behind a ✦ icon after the sentence), medicine dictionary check, and **live consultation report** (local LLM turns the consultation into a clinical note + prescription *while recording*, with grounding checks; editable prescription sheet with letterhead; print/PDF).
+  - "Who's speaking": `dictation` (doctor only) or `conversation` (doctor + patient, no speaker labels; plan only from the doctor). Sent as `mode` to `/v1/report`.
+  - Live drafts never overwrite the doctor's edits (`report.edited` stops automatic updates).
 - Light/dark theme follows the system, with a toggle in the header.
 - Both editors are meant to be embedded later in **ClinicFlow**, the owner's clinic management system: `<HandwritingEditor/>` in `src/handwriting-module/`, `<VoiceToTextEditor/>` in `src/voice-module/`.
+
+Design: blue-black ink on cool paper, Prussian blue for actions, marigold for "look at this", red only for recording. Tailwind's slate/blue/amber scales are remapped in `src/index.css` (light + `html.dark`). Fonts DM Sans (UI) and Lora (sheet headings) are bundled in `public/fonts` (OFL). The report is styled as a paper prescription sheet; it is the one elevated element.
 
 Stack: React 19, TypeScript, Vite 7, Tailwind v4, IndexedDB (`src/storage/db.ts`, DB_VERSION 2), jsPDF. Python 3.12 standard-library HTTP server for speech.
 
 ## Deployment
 - GitHub: `rtejpal7-glitch/Scribble-Project`. **Vercel deploys automatically from `main`**; the site is https://scribble-project.vercel.app.
+- Current goal: a polished **proof of concept** the owner demos to small clinics on their own PC. Consent/legal features come later; deployment model (clinic box vs cloud) is undecided.
 - The owner wants updates pushed to `main` so Vercel redeploys. Run `npm run build` (it type-checks) before pushing. Branch `voice-to-text` mirrors `main`.
 - MyScript keys exist only as Vercel environment variables (`MYSCRIPT_APPLICATION_KEY`, `MYSCRIPT_HMAC_KEY`), never in frontend code.
 

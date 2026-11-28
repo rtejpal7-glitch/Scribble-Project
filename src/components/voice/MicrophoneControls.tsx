@@ -35,81 +35,75 @@ const MicGlyph = ({ size = 30 }: { size?: number }) => (
 export function MicrophoneControls(p: Props) {
   const live = p.phase === 'recording' || p.phase === 'paused' || p.phase === 'finishing';
   const recording = p.phase === 'recording';
-  const bars = 12;
+  const busy = p.phase === 'starting' || p.phase === 'finishing';
+  // Level ring: grows with the voice while speech is detected.
+  const ring = recording && p.voiceActive ? 1.06 + Math.min(1, p.level) * 0.28 : 1;
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="relative">
-        {recording && (
-          <span
-            className="absolute inset-0 rounded-full bg-red-500/20 transition-transform duration-150"
-            style={{ transform: `scale(${1.08 + (p.voiceActive ? p.level * 0.35 : 0)})` }}
-            aria-hidden="true"
-          />
-        )}
+    <div className="flex flex-col items-center">
+      <div className="relative flex h-[148px] w-[148px] items-center justify-center">
+        {recording && <span className="live-ring absolute inset-[18px] rounded-full bg-red-500/25" aria-hidden="true" />}
+        <span
+          className={`absolute inset-[14px] rounded-full transition-transform duration-150 ${live ? 'bg-red-500/12' : 'bg-blue-500/10'}`}
+          style={{ transform: `scale(${ring})` }}
+          aria-hidden="true"
+        />
         <button
           type="button"
           onClick={live ? p.onStop : p.onStart}
-          disabled={p.disabled || p.phase === 'starting' || p.phase === 'finishing'}
+          disabled={p.disabled || busy}
           aria-label={live ? 'Stop recording' : 'Start recording'}
-          className={`relative flex h-24 w-24 items-center justify-center rounded-full text-white shadow-lg transition-colors focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-blue-400 disabled:opacity-50 ${
-            live ? 'bg-red-600 hover:bg-red-700' : 'bg-slate-900 hover:bg-slate-800'
+          data-testid="mic"
+          className={`relative flex h-[104px] w-[104px] items-center justify-center rounded-full text-white transition-[background-color,transform] focus-visible:outline-4 focus-visible:outline-offset-4 focus-visible:outline-blue-400 active:scale-[0.97] disabled:opacity-60 ${
+            live ? 'bg-red-600 shadow-[var(--shadow-orb-live)] hover:bg-red-700' : 'bg-blue-600 shadow-[var(--shadow-orb)] hover:bg-blue-700'
           }`}
         >
-          {p.phase === 'starting' || p.phase === 'finishing' ? (
-            <Spinner className="h-7 w-7 border-[3px]" />
+          {busy ? (
+            <Spinner className="h-8 w-8 border-[3px]" />
           ) : live ? (
-            <span className="block h-8 w-8 rounded-md bg-white" aria-hidden="true" />
+            <span className="block h-8 w-8 rounded-[7px] bg-white" aria-hidden="true" />
           ) : (
-            <MicGlyph size={36} />
+            <MicGlyph size={38} />
           )}
         </button>
       </div>
 
-      <div className="text-center">
-        <div className="font-mono text-[22px] font-medium tabular-nums text-slate-900" aria-label="Recording duration">
+      <div className="mt-1 text-center">
+        <div className="text-[28px] leading-none font-semibold tracking-[-0.02em] text-slate-900 tabular-nums" aria-label="Recording duration">
           {formatDuration(p.elapsedMs)}
         </div>
-        <div className="text-[12px] text-slate-500">
-          {p.phase === 'idle' && 'Tap to start dictating'}
+        <div className="mt-1.5 flex h-5 items-center justify-center gap-1.5 text-[13px] text-slate-500">
+          {recording && <span className={`h-2 w-2 rounded-full bg-red-500 ${p.voiceActive ? '' : 'opacity-40'}`} aria-hidden="true" />}
+          {p.phase === 'idle' && 'Tap to start the consultation'}
           {p.phase === 'starting' && 'Starting microphone…'}
-          {p.phase === 'recording' && (p.voiceActive ? 'Listening — speech detected' : 'Listening')}
-          {p.phase === 'paused' && 'Paused — nothing is being recorded'}
+          {p.phase === 'recording' && (p.voiceActive ? 'Hearing speech' : 'Listening')}
+          {p.phase === 'paused' && 'Paused. Nothing is being recorded'}
           {p.phase === 'finishing' && 'Finishing transcription…'}
         </div>
       </div>
 
-      {p.showLevel && (
-        <div className="flex h-5 items-end gap-[3px]" aria-hidden="true">
-          {Array.from({ length: bars }, (_, i) => {
-            const on = recording && p.level * bars > i;
-            return <span key={i} className={`w-1.5 rounded-sm ${on ? 'bg-red-500' : 'bg-slate-200'}`} style={{ height: 6 + (i % 4) * 3 }} />;
-          })}
+      {live && (
+        <div className="mt-4 flex gap-2">
+          {p.canPause &&
+            (p.phase === 'paused' ? (
+              <button type="button" className="btn-secondary" onClick={p.onResume}>
+                Resume
+              </button>
+            ) : (
+              <button type="button" className="btn-secondary" onClick={p.onPause} disabled={p.phase !== 'recording'}>
+                Pause
+              </button>
+            ))}
+          <button type="button" className="btn-danger" onClick={p.onStop} disabled={p.phase === 'finishing'}>
+            Stop
+          </button>
         </div>
       )}
-
-      <div className="flex gap-2">
-        {!live ? (
-          <button type="button" className="btn-primary" onClick={p.onStart} disabled={p.disabled || p.phase === 'starting'}>
-            Start recording
-          </button>
-        ) : (
-          <>
-            {p.canPause &&
-              (p.phase === 'paused' ? (
-                <button type="button" className="btn-secondary" onClick={p.onResume}>
-                  Resume
-                </button>
-              ) : (
-                <button type="button" className="btn-secondary" onClick={p.onPause} disabled={p.phase !== 'recording'}>
-                  Pause
-                </button>
-              ))}
-            <button type="button" className="btn-danger" onClick={p.onStop} disabled={p.phase === 'finishing'}>
-              Stop
-            </button>
-          </>
-        )}
-      </div>
+      {!live && (
+        <button type="button" className="btn-primary mt-4 px-5" onClick={p.onStart} disabled={p.disabled || p.phase === 'starting'}>
+          Start recording
+        </button>
+      )}
+      {p.showLevel && <span className="sr-only">{recording ? `Input level ${Math.round(p.level * 100)} percent` : ''}</span>}
     </div>
   );
 }

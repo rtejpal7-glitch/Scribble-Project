@@ -10,6 +10,20 @@ import { PillIcon } from './components/clinical/MedicineSuggestions';
 
 const TAB_KEY = 'inkflow:workspace';
 
+/** Nib-and-drop mark + name. */
+function Wordmark() {
+  return (
+    <div className="hidden shrink-0 items-center gap-2 md:flex" aria-label="InkFlow">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" className="fill-blue-600" />
+        <path d="M16 6.5c3.6 4.3 6.3 7.9 6.3 11.4a6.3 6.3 0 0 1-12.6 0c0-3.5 2.7-7.1 6.3-11.4Z" className="fill-white" />
+        <path d="M16 14.2v7.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="text-blue-600" />
+      </svg>
+      <span className="font-serif text-[17px] font-semibold tracking-[-0.01em] text-slate-900">InkFlow</span>
+    </div>
+  );
+}
+
 function initialTab(): WorkspaceId {
   try {
     const t = localStorage.getItem(TAB_KEY);
@@ -46,11 +60,11 @@ export default function App() {
 
   return (
     <ConfirmProvider>
-      <div className="app-shell flex h-full flex-col bg-white">
+      <div className="app-shell flex h-full flex-col bg-canvas">
         {!focus && (
-          <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-chrome px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
-            <span className="hidden w-[88px] text-[13px] font-semibold tracking-tight text-slate-400 md:inline lg:w-[130px]">InkFlow</span>
-            <div className="flex flex-1 justify-center">
+          <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 bg-chrome px-3 pt-[env(safe-area-inset-top)] sm:px-4">
+            <Wordmark />
+            <div className="flex flex-1 justify-center md:justify-start md:pl-6">
               <WorkspaceTabs
                 active={tab}
                 onChange={setTab}
@@ -65,7 +79,7 @@ export default function App() {
                 onClick={() => setMedicinesOpen(true)}
                 title="Medicine dictionary"
                 aria-label="Medicine dictionary"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 <PillIcon size={17} />
                 <span className="hidden lg:inline">Medicines</span>

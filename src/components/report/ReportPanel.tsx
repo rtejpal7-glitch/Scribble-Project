@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { VoiceDocument } from '../../types/speech';
 import { FLAG_TEXT, type ClinicalReport, type ClinicProfile, type ReportDiagnosis, type ReportMedicine } from '../../types/report';
 import { emptyMedicine, emptyReport, reportToText, textHash } from '../../clinical/report';
@@ -7,9 +7,10 @@ import { useMedicineMatcher } from '../../clinical/medicineStore';
 import { applyMedicineFix, normalize, type MedicineMatcher } from '../../clinical/medicineMatcher';
 import { transcriptText } from '../../state/voiceText';
 import type { ReportGenerator } from '../../hooks/useReportGenerator';
+import type { ReportStage } from '../voice/RecordingStatus';
 import { AutoTextarea } from '../editor/TextBlockEditor';
 import { Spinner } from '../editor/RecognitionStatus';
-import { AlertIcon, CheckIcon, ChevronLeftIcon, CopyIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, XIcon } from '../common/icons';
+import { AlertIcon, CheckIcon, ChevronLeftIcon, CopyIcon, PlusIcon, RefreshIcon, TrashIcon, XIcon } from '../common/icons';
 import { formatDuration } from '../voice/MicrophoneControls';
 import { ReportPrint, printReport } from './ReportPrint';
 import { createId } from '../../utils/id';
@@ -19,30 +20,23 @@ export interface ReportPanelProps {
   generator: ReportGenerator;
   /** Speech still being transcribed (report would miss it). */
   pending: number;
+  recording: boolean;
+  stage: { stage: ReportStage; detail?: string };
   onChange(report: ClinicalReport | null): void;
-  onBack(): void;
+  /** Shown on narrow screens where the report replaces the transcript. */
+  onBack?(): void;
   onCopy(text: string): Promise<boolean>;
   confirm(opts: { title: string; message: string; confirmLabel: string; destructive?: boolean }): Promise<boolean>;
 }
 
-const input =
-  'w-full rounded-lg bg-white px-2.5 py-1.5 text-[14px] text-slate-900 ring-1 ring-slate-300 ring-inset outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500';
-const area = `${input} speech-text resize-none leading-relaxed`;
+const field = 'sheet-field w-full px-1.5 py-1 text-[14.5px] text-slate-900';
+const area = `${field} speech-text resize-none leading-relaxed`;
 
-function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+function SheetSection({ title, hint, children, action, flash }: { title: string; hint?: string; children: ReactNode; action?: ReactNode; flash?: boolean }) {
   return (
-    <label className={`block ${className}`}>
-      <span className="mb-1 block text-[11.5px] font-semibold tracking-wide text-slate-500 uppercase">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Section({ title, hint, children, action }: { title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <div className="mb-3 flex items-baseline gap-2">
-        <h3 className="text-[14px] font-semibold text-slate-900">{title}</h3>
+    <section className={`mt-5 ${flash ? 'ink-in' : ''}`}>
+      <div className="mb-1 flex items-baseline gap-2">
+        <h3 className="font-serif text-[15px] font-semibold text-slate-900">{title}</h3>
         {hint && <span className="hidden text-[12px] text-slate-400 sm:inline">{hint}</span>}
         <div className="flex-1" />
         {action}
@@ -52,14 +46,9 @@ function Section({ title, hint, children, action }: { title: string; hint?: stri
   );
 }
 
-function Flag({ children, tone = 'amber' }: { children: ReactNode; tone?: 'amber' | 'red' | 'slate' }) {
-  const cls =
-    tone === 'red'
-      ? 'bg-red-50 text-red-800 ring-red-200'
-      : tone === 'slate'
-        ? 'bg-slate-100 text-slate-600 ring-slate-200'
-        : 'bg-amber-50 text-amber-900 ring-amber-300';
-  return <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium ring-1 ring-inset ${cls}`}>{children}</span>;
+function Flag({ children, tone = 'amber' }: { children: ReactNode; tone?: 'amber' | 'slate' }) {
+  const cls = tone === 'slate' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-900';
+  return <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ${cls}`}>{children}</span>;
 }
 
 /** Dictionary status of a medicine name: known, likely misspelt (with fixes), or unknown. */
@@ -73,22 +62,97 @@ function dictionaryStatus(matcher: MedicineMatcher, name: string) {
   return { known, issues };
 }
 
-const ADD_BTN = 'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-medium text-blue-700 hover:bg-blue-50';
+const ADD_BTN = 'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12.5px] font-semibold text-blue-700 hover:bg-blue-50';
+
+/** Section contents, to notice which parts a new draft changed. */
+function sectionSignatures(r: ClinicalReport): Record<string, string> {
+  return {
+    patient: JSON.stringify(r.patient),
+    complaints: r.complaints,
+    history: r.history,
+    examination: r.examination,
+    diagnosis: r.diagnosis.map((d) => d.text).join('|'),
+    medicines: r.medicines.map((m) => [m.name, m.strength, m.dose, m.frequency, m.timing, m.duration].join(',')).join('|'),
+    investigations: r.investigations,
+    advice: r.advice,
+    followUp: r.followUp,
+  };
+}
+
+function StatusPill({ stage }: { stage: ReportStage }) {
+  const map: Record<ReportStage, { text: string; cls: string; dot: string }> = {
+    writing: { text: 'Updating', cls: 'bg-blue-50 text-blue-800', dot: 'bg-blue-600 animate-pulse' },
+    ready: { text: 'Up to date', cls: 'bg-emerald-50 text-emerald-800', dot: 'bg-emerald-500' },
+    waiting: { text: 'Live', cls: 'bg-blue-50 text-blue-800', dot: 'bg-blue-500' },
+    stale: { text: 'Not updated', cls: 'bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
+    error: { text: 'Paused', cls: 'bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
+    off: { text: 'Manual', cls: 'bg-slate-100 text-slate-600', dot: 'bg-slate-400' },
+  };
+  const m = map[stage];
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-semibold ${m.cls}`} data-testid="report-status">
+      <span className={`h-1.5 w-1.5 rounded-full ${m.dot}`} aria-hidden="true" />
+      {m.text}
+    </span>
+  );
+}
+
+function Letterhead({ clinic }: { clinic: ClinicProfile }) {
+  const setClinic = (patch: Partial<ClinicProfile>) => clinicStore.set({ ...clinic, ...patch });
+  const small = 'sheet-field w-full px-1.5 py-0.5 text-[12.5px] text-slate-600';
+  return (
+    <header className="flex flex-col gap-3 border-b-2 border-slate-900 pb-3 sm:flex-row sm:justify-between" aria-label="Clinic and doctor details">
+      <div className="min-w-0 sm:flex-[1.5]">
+        <input className="sheet-field w-full px-1.5 py-0.5 font-serif text-[21px] font-semibold text-slate-900" value={clinic.clinicName} onChange={(e) => setClinic({ clinicName: e.target.value })} placeholder="Clinic name" aria-label="Clinic name" />
+        <input className={small} value={clinic.address} onChange={(e) => setClinic({ address: e.target.value })} placeholder="Address" aria-label="Clinic address" />
+        <input className={small} value={clinic.phone} onChange={(e) => setClinic({ phone: e.target.value })} placeholder="Phone" aria-label="Clinic phone" />
+      </div>
+      <div className="min-w-0 sm:flex-1 sm:text-right">
+        <input className="sheet-field w-full px-1.5 py-0.5 font-serif text-[16px] font-semibold text-slate-900 sm:text-right" value={clinic.doctorName} onChange={(e) => setClinic({ doctorName: e.target.value })} placeholder="Dr. Your Name" aria-label="Doctor's name" />
+        <input className={`${small} sm:text-right`} value={clinic.qualification} onChange={(e) => setClinic({ qualification: e.target.value })} placeholder="Qualification (e.g. MBBS, MD)" aria-label="Qualification" />
+        <input className={`${small} sm:text-right`} value={clinic.registrationNo} onChange={(e) => setClinic({ registrationNo: e.target.value })} placeholder="Registration no." aria-label="Registration number" />
+      </div>
+    </header>
+  );
+}
 
 export function ReportPanel(props: ReportPanelProps) {
-  const { doc, generator } = props;
+  const { doc, generator, stage } = props;
   const report = doc.report ?? null;
   const clinic = useClinicProfile();
   const matcher = useMedicineMatcher();
   const [copied, setCopied] = useState(false);
+  const [openInstr, setOpenInstr] = useState<Set<string>>(new Set());
 
   const transcript = useMemo(() => transcriptText(doc.segments.filter((s) => s.status === 'final')), [doc.segments]);
   const stale = !!report?.transcriptHash && report.transcriptHash !== textHash(transcript);
   const generating = generator.status === 'generating';
   const canGenerate = !generator.unavailableReason && !!transcript.trim() && !generating;
 
-  const set = (patch: Partial<ClinicalReport>) => report && props.onChange({ ...report, ...patch });
-  // Editing a field counts as checking it: drop only the warning about that field.
+  // "Ink in" the sections a new draft changed (only for drafts, not the doctor's own typing).
+  const prevSig = useRef<Record<string, string> | null>(report ? sectionSignatures(report) : null);
+  const prevGen = useRef<number | null>(report?.generatedAt ?? null);
+  const [flash, setFlash] = useState<Set<string>>(new Set());
+  const flashTimers = useRef<number[]>([]);
+  useEffect(() => () => flashTimers.current.forEach(clearTimeout), []);
+  useEffect(() => {
+    const sig = report ? sectionSignatures(report) : null;
+    const gen = report?.generatedAt ?? null;
+    const before = prevSig.current;
+    const isNewDraft = !!report && gen !== null && gen !== prevGen.current;
+    prevSig.current = sig;
+    prevGen.current = gen;
+    if (!isNewDraft || !sig) return;
+    const changed = new Set(Object.keys(sig).filter((k) => sig[k] && (!before || sig[k] !== before[k])));
+    if (!changed.size) return;
+    // Remove the class first so the animation restarts for sections that changed again.
+    flashTimers.current.forEach(clearTimeout);
+    setFlash(new Set());
+    flashTimers.current = [window.setTimeout(() => setFlash(changed), 30), window.setTimeout(() => setFlash(new Set()), 2000)];
+  }, [report]);
+
+  // Any change made here is the doctor's: live drafting stops so it never overwrites them.
+  const set = (patch: Partial<ClinicalReport>) => report && props.onChange({ ...report, ...patch, edited: true });
   const setMed = (id: string, patch: Partial<ReportMedicine>) =>
     set({
       medicines: report!.medicines.map((m) => {
@@ -103,13 +167,12 @@ export function ReportPanel(props: ReportPanelProps) {
     });
   const setDx = (id: string, patch: Partial<ReportDiagnosis>) =>
     set({ diagnosis: report!.diagnosis.map((d) => (d.id === id ? { ...d, ...patch, flags: patch.text !== undefined ? [] : d.flags } : d)) });
-  const setClinic = (patch: Partial<ClinicProfile>) => clinicStore.set({ ...clinic, ...patch });
 
   const regenerate = async () => {
-    if (report) {
+    if (report?.edited) {
       const ok = await props.confirm({
         title: 'Create the report again?',
-        message: 'A new draft is made from the current transcript. Your edits to this report are replaced (patient details you typed are kept).',
+        message: 'A new draft is made from the whole transcript. Your edits to this report are replaced (patient details you typed are kept).',
         confirmLabel: 'Create again',
       });
       if (!ok) return;
@@ -121,13 +184,18 @@ export function ReportPanel(props: ReportPanelProps) {
     ? report.medicines.reduce((n, m) => n + m.flags.length, 0) + report.diagnosis.reduce((n, d) => n + d.flags.length, 0) + report.unclear.length
     : 0;
 
-  /* ------------------------------- top bar ------------------------------- */
+  /* ------------------------------- toolbar ------------------------------- */
   const bar = (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-slate-200 px-2 sm:px-3">
-      <button type="button" onClick={props.onBack} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100">
-        <ChevronLeftIcon size={16} /> Transcript
-      </button>
-      <h2 className="ml-1 hidden text-[14px] font-semibold text-slate-900 sm:block">Consultation report</h2>
+    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-slate-200 bg-chrome px-2 sm:px-3">
+      {props.onBack && (
+        <button type="button" onClick={props.onBack} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-semibold text-slate-600 hover:bg-slate-100">
+          <ChevronLeftIcon size={16} /> Transcript
+        </button>
+      )}
+      <h2 className="ml-1 text-[14px] font-semibold text-slate-900">Report</h2>
+      <span className="ml-1.5">
+        <StatusPill stage={stage.stage} />
+      </span>
       <div className="flex-1" />
       {report && (
         <>
@@ -135,10 +203,10 @@ export function ReportPanel(props: ReportPanelProps) {
             type="button"
             onClick={() => void regenerate()}
             disabled={!canGenerate}
-            title={generator.unavailableReason ?? 'Draft the report again from the transcript'}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+            title={generator.unavailableReason ?? 'Make a fresh draft from the whole transcript'}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
           >
-            <RefreshIcon size={15} /> <span className="hidden md:inline">Create again</span>
+            <RefreshIcon size={15} /> <span className="hidden xl:inline">Create again</span>
           </button>
           <button
             type="button"
@@ -147,12 +215,12 @@ export function ReportPanel(props: ReportPanelProps) {
               setCopied(ok);
               setTimeout(() => setCopied(false), 1800);
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-slate-600 hover:bg-slate-100"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-semibold text-slate-600 hover:bg-slate-100"
           >
             {copied ? <CheckIcon size={15} className="text-emerald-600" /> : <CopyIcon size={15} />}
-            <span className="hidden md:inline">{copied ? 'Copied' : 'Copy'}</span>
+            <span className="hidden xl:inline">{copied ? 'Copied' : 'Copy'}</span>
           </button>
-          <button type="button" onClick={printReport} className="btn-primary h-8 px-3 text-[12.5px]" data-testid="print-report">
+          <button type="button" onClick={printReport} className="btn-primary ml-1 h-8 px-3 text-[12.5px]" data-testid="print-report">
             Print / PDF
           </button>
           <button
@@ -162,7 +230,7 @@ export function ReportPanel(props: ReportPanelProps) {
             onClick={async () => {
               const ok = await props.confirm({
                 title: 'Delete this report?',
-                message: 'The report is removed from this dictation. The transcript is kept.',
+                message: 'The report is removed from this consultation. The transcript is kept.',
                 confirmLabel: 'Delete report',
                 destructive: true,
               });
@@ -177,15 +245,15 @@ export function ReportPanel(props: ReportPanelProps) {
     </div>
   );
 
-  /* ------------------------------- banners ------------------------------- */
-  const banners = (
-    <>
-      {generating && (
-        <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2.5 text-[13px] text-blue-900 ring-1 ring-blue-200 ring-inset" role="status">
+  /* ------------------------------- notices ------------------------------- */
+  const notices = (
+    <div className="mx-auto mb-3 max-w-[780px] space-y-2 empty:hidden">
+      {generating && !generator.auto && (
+        <div className="flex items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-[13px] text-blue-900" role="status">
           <Spinner />
           <span className="flex-1">
             Writing the report on your computer… {formatDuration(generator.elapsedMs)}
-            <span className="block text-[12px] text-blue-800/80">This usually takes 20–60 seconds; the first report after starting can take longer.</span>
+            <span className="block text-[12px] text-blue-800/80">Usually 20–60 seconds; the first one after starting can take longer.</span>
           </span>
           <button type="button" className="btn-secondary h-8 px-3 text-[12.5px]" onClick={generator.cancel}>
             Cancel
@@ -193,245 +261,287 @@ export function ReportPanel(props: ReportPanelProps) {
         </div>
       )}
       {generator.status === 'error' && generator.message && (
-        <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-[13px] text-red-800 ring-1 ring-red-200 ring-inset">
+        <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-800">
           <AlertIcon size={15} className="mt-0.5 shrink-0" />
-          <span className="flex-1">Couldn't create the report: {generator.message}</span>
+          <span className="flex-1">
+            Couldn't {generator.auto ? 'update' : 'create'} the report: {generator.message}
+            {generator.auto && <span className="block text-[12px]">Live updates are paused. Use Create again to retry.</span>}
+          </span>
           <button aria-label="Dismiss" onClick={generator.clearMessage}>
             <XIcon size={14} />
           </button>
         </div>
       )}
-      {props.pending > 0 && (
-        <div className="rounded-xl bg-slate-50 px-3 py-2 text-[12.5px] text-slate-600 ring-1 ring-slate-200 ring-inset">
-          Some speech is still being transcribed. Wait for it to finish so the report includes everything.
-        </div>
-      )}
-      {report && stale && !generating && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-950 ring-1 ring-amber-300 ring-inset">
-          <span className="flex-1">The transcript changed after this report was made. It may be missing the latest dictation.</span>
+      {report && stale && report.edited && !generating && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-950">
+          <span className="flex-1">More was said after you edited this report, so it isn't updating by itself. Create it again to include everything.</span>
           <button type="button" className="btn-secondary h-7 px-2.5 text-[12px]" onClick={() => void regenerate()} disabled={!canGenerate}>
             Create again
           </button>
         </div>
       )}
+      {report && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-white px-3.5 py-2.5 ring-1 ring-slate-200 ring-inset">
+          <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-slate-800">
+            <input type="checkbox" className="peer sr-only" checked={report.reviewed} onChange={(e) => set({ reviewed: e.target.checked })} data-testid="reviewed" />
+            <span className="relative h-5 w-9 rounded-full bg-slate-300 transition-colors peer-checked:bg-emerald-500 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-500 after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:after:translate-x-4" aria-hidden="true" />
+            Reviewed by doctor
+          </label>
+          <span className="text-[12.5px] text-slate-500">
+            {report.reviewed
+              ? 'Prints without the draft mark.'
+              : flagCount > 0
+                ? `${flagCount} highlighted item${flagCount === 1 ? '' : 's'} to check. Prints marked "Draft" until reviewed.`
+                : 'Check it against what was said. Prints marked "Draft" until reviewed.'}
+          </span>
+        </div>
+      )}
+      {report && report.unclear.length > 0 && (
+        <div className="rounded-xl bg-amber-50 px-3.5 py-2.5">
+          <div className="text-[13px] font-semibold text-amber-950">Please check: the model couldn't make sense of these parts</div>
+          <ul className="mt-1 space-y-1">
+            {report.unclear.map((u, i) => (
+              <li key={i} className="flex items-start gap-2 text-[13px] text-amber-950">
+                <AlertIcon size={14} className="mt-0.5 shrink-0 text-amber-600" />
+                <span className="speech-text flex-1">{u}</span>
+                <button aria-label="Mark as checked" title="Done" className="text-amber-700/60 hover:text-amber-900" onClick={() => set({ unclear: report.unclear.filter((_, j) => j !== i) })}>
+                  <XIcon size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+
+  /* -------------------------------- sheet -------------------------------- */
+  const emptyBody = (
+    <div className="py-10 text-center">
+      {generating ? (
+        <>
+          <div className="mx-auto max-w-sm space-y-2.5" aria-hidden="true">
+            {[86, 64, 92, 48, 75].map((w, i) => (
+              <div key={i} className="h-2.5 animate-pulse rounded-full bg-slate-100" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+          <p className="mt-6 inline-flex items-center gap-2 text-[14px] font-semibold text-slate-700">
+            <Spinner /> Writing the first draft… {formatDuration(generator.elapsedMs)}
+          </p>
+        </>
+      ) : generator.unavailableReason ? (
+        <p className="mx-auto max-w-sm text-[14px] leading-relaxed text-slate-500">{generator.unavailableReason}</p>
+      ) : (
+        <>
+          <p className="font-serif text-[19px] font-semibold text-slate-900">
+            {generator.liveEnabled ? 'The prescription writes itself as you speak' : 'Turn the consultation into a prescription'}
+          </p>
+          <p className="mx-auto mt-2 max-w-[26rem] text-[14px] leading-relaxed text-slate-500">
+            {generator.liveEnabled
+              ? props.recording
+                ? 'Keep talking. After a few sentences the first draft appears here and keeps updating.'
+                : 'Start recording. After a few sentences the first draft appears here, then updates while you talk.'
+              : 'Record the consultation, then create the report from the transcript.'}{' '}
+            Nothing is added that wasn't said, and anything uncertain is highlighted for you.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button type="button" className={generator.liveEnabled ? 'btn-secondary' : 'btn-primary'} disabled={!canGenerate} onClick={() => void generator.generate()} data-testid="create-report">
+              Create report now
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => props.onChange({ ...emptyReport(), edited: true })}>
+              Write it by hand
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  const body = report && (
+    <>
+      <div className={`mt-4 grid grid-cols-2 gap-x-3 gap-y-1 border-b border-sheet-rule pb-3 sm:grid-cols-[2.2fr_0.8fr_1fr_1.2fr] ${flash.has('patient') ? 'ink-in' : ''}`}>
+        {(
+          [
+            ['Patient', 'name', 'Patient name'],
+            ['Age', 'age', ''],
+            ['Sex', 'sex', ''],
+          ] as const
+        ).map(([label, key, ph]) => (
+          <label key={key} className="block">
+            <span className="block px-1.5 text-[12px] text-slate-400">{label}</span>
+            <input
+              className={`${field} font-semibold`}
+              list={key === 'sex' ? 'report-sex' : undefined}
+              value={report.patient[key]}
+              placeholder={ph}
+              onChange={(e) => set({ patient: { ...report.patient, [key]: e.target.value } })}
+              data-testid={key === 'name' ? 'patient-name' : undefined}
+            />
+          </label>
+        ))}
+        <datalist id="report-sex">
+          <option value="Male" />
+          <option value="Female" />
+          <option value="Other" />
+        </datalist>
+        <label className="block">
+          <span className="block px-1.5 text-[12px] text-slate-400">Date</span>
+          <input type="date" className={field} value={report.visitDate} onChange={(e) => set({ visitDate: e.target.value })} />
+        </label>
+      </div>
+
+      <SheetSection title="Chief complaints" hint="one per line" flash={flash.has('complaints')}>
+        <AutoTextarea value={report.complaints} onChange={(v) => set({ complaints: v })} className={area} aria-label="Chief complaints" placeholder="e.g. Itching (2 weeks)" />
+      </SheetSection>
+      <div className="grid gap-x-6 md:grid-cols-2">
+        <SheetSection title="History" flash={flash.has('history')}>
+          <AutoTextarea value={report.history} onChange={(v) => set({ history: v })} className={area} aria-label="History" placeholder="Not mentioned" />
+        </SheetSection>
+        <SheetSection title="Examination" flash={flash.has('examination')}>
+          <AutoTextarea value={report.examination} onChange={(v) => set({ examination: v })} className={area} aria-label="Examination" placeholder="Not mentioned" />
+        </SheetSection>
+      </div>
+
+      <SheetSection
+        title="Diagnosis"
+        flash={flash.has('diagnosis')}
+        action={
+          <button type="button" className={ADD_BTN} onClick={() => set({ diagnosis: [...report.diagnosis, { id: createId('d_'), text: '', source: '', flags: [] }] })}>
+            <PlusIcon size={14} /> Add
+          </button>
+        }
+      >
+        {report.diagnosis.length === 0 && <p className="px-1.5 text-[14px] text-slate-300">Not stated yet</p>}
+        {report.diagnosis.map((d) => (
+          <div key={d.id} className={d.flags.length ? 'border-l-2 border-amber-400 pl-1.5' : ''}>
+            <div className="group flex items-center gap-1">
+              <input className={`${field} font-semibold`} value={d.text} onChange={(e) => setDx(d.id, { text: e.target.value })} aria-label="Diagnosis" />
+              <button aria-label="Remove diagnosis" className="rounded p-1 text-slate-300 hover:bg-red-50 hover:text-red-600" onClick={() => set({ diagnosis: report.diagnosis.filter((x) => x.id !== d.id) })}>
+                <XIcon size={14} />
+              </button>
+            </div>
+            <ItemNotes source={d.source} flags={d.flags.map((f) => FLAG_TEXT[f])} />
+          </div>
+        ))}
+      </SheetSection>
+
+      <section className={`mt-6 ${flash.has('medicines') ? 'ink-in' : ''}`}>
+        <div className="flex items-end gap-2 border-b border-sheet-rule pb-1">
+          <span className="font-serif text-[30px] leading-none font-semibold text-slate-900" aria-label="Prescription" style={{ fontFamily: "Lora, 'Segoe UI Symbol', 'Apple Symbols', Georgia, serif" }}>
+            ℞
+          </span>
+          <div className="flex-1" />
+          <button type="button" className={ADD_BTN} onClick={() => set({ medicines: [...report.medicines, emptyMedicine()] })} data-testid="add-medicine">
+            <PlusIcon size={14} /> Add medicine
+          </button>
+        </div>
+        {report.medicines.length === 0 && <p className="mt-2 px-1.5 text-[14px] text-slate-300">No medicines yet</p>}
+        <ol>
+          {report.medicines.map((m, i) => {
+            const dict = dictionaryStatus(matcher, m.name);
+            const flagged = m.flags.length > 0 || dict.issues.length > 0;
+            // Empty fields show a dash, never an example value: a placeholder must not read like a dose.
+            const cell = (label: string, key: keyof ReportMedicine, extra = '') => (
+              <label className={`block min-w-0 ${extra}`}>
+                <span className="block px-1.5 text-[11.5px] text-slate-400">{label}</span>
+                <input className={`${field} text-[13.5px]`} value={m[key] as string} placeholder="—" onChange={(e) => setMed(m.id, { [key]: e.target.value })} aria-label={label} />
+              </label>
+            );
+            return (
+              <li key={m.id} className={`border-b border-sheet-rule py-2.5 ${flagged ? 'border-l-[3px] border-l-amber-400 pl-2' : ''}`} data-testid="medicine">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-5 shrink-0 text-right text-[13px] font-semibold text-slate-400 tabular-nums">{i + 1}.</span>
+                  <input className={`${field} text-[15px] font-semibold`} value={m.name} onChange={(e) => setMed(m.id, { name: e.target.value })} aria-label="Medicine name" placeholder="Medicine" />
+                  <input className={`${field} max-w-[7.5rem] text-[14px]`} value={m.strength} onChange={(e) => setMed(m.id, { strength: e.target.value })} aria-label="Strength" placeholder="strength" />
+                  <button aria-label="Remove medicine" className="rounded p-1 text-slate-300 hover:bg-red-50 hover:text-red-600" onClick={() => set({ medicines: report.medicines.filter((x) => x.id !== m.id) })}>
+                    <XIcon size={14} />
+                  </button>
+                </div>
+                <div className="mt-0.5 grid grid-cols-2 gap-x-2 pl-6 sm:grid-cols-5">
+                  {cell('Dose', 'dose')}
+                  {cell('How often', 'frequency')}
+                  {cell('When', 'timing')}
+                  {cell('How long', 'duration')}
+                  {cell('Route', 'route')}
+                </div>
+                <div className="pl-6">
+                  {m.instructions || openInstr.has(m.id) ? (
+                    cell('Instructions', 'instructions', 'mt-0.5')
+                  ) : (
+                    <button type="button" className="mt-0.5 px-1.5 text-[12px] font-semibold text-slate-400 hover:text-blue-700" onClick={() => setOpenInstr((o) => new Set(o).add(m.id))}>
+                      + Instructions
+                    </button>
+                  )}
+                </div>
+                <div className="pl-6">
+                  <ItemNotes
+                    source={m.source}
+                    flags={m.flags.map((f) => FLAG_TEXT[f])}
+                    extra={
+                      dict.issues.length > 0 ? (
+                        <Flag>
+                          Not in medicine dictionary. Did you mean{' '}
+                          {dict.issues[0].suggestions.map((s, k) => (
+                            <button key={s} type="button" className="underline decoration-dotted hover:text-amber-700" onClick={() => setMed(m.id, { name: applyMedicineFix(m.name, dict.issues[0], s) })}>
+                              {s}
+                              {k < dict.issues[0].suggestions.length - 1 ? ',' : ''}
+                            </button>
+                          ))}
+                          ?
+                        </Flag>
+                      ) : m.name.trim() && !dict.known ? (
+                        <Flag tone="slate">Not in your medicine dictionary</Flag>
+                      ) : null
+                    }
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <div className="grid gap-x-6 md:grid-cols-2">
+        <SheetSection title="Investigations" hint="one per line" flash={flash.has('investigations')}>
+          <AutoTextarea value={report.investigations} onChange={(v) => set({ investigations: v })} className={area} aria-label="Investigations" placeholder="None" />
+        </SheetSection>
+        <SheetSection title="Advice" hint="one per line" flash={flash.has('advice')}>
+          <AutoTextarea value={report.advice} onChange={(v) => set({ advice: v })} className={area} aria-label="Advice" placeholder="None" />
+        </SheetSection>
+      </div>
+      <SheetSection title="Follow-up" flash={flash.has('followUp')}>
+        <input className={field} value={report.followUp} onChange={(e) => set({ followUp: e.target.value })} placeholder="e.g. After 2 weeks" aria-label="Follow-up" />
+      </SheetSection>
+
+      <div className="mt-10 flex justify-end">
+        <div className="w-52 border-t border-slate-400 pt-1 text-right text-[12px] text-slate-500">{clinic.doctorName ? `${clinic.doctorName}` : "Doctor's signature"}</div>
+      </div>
+      {report.generatedAt && (
+        <p className="mt-6 text-[11.5px] text-slate-400">
+          Drafted by a local AI model{report.model ? ` (${report.model})` : ''} from the {report.mode === 'conversation' ? 'recorded conversation' : 'dictation'}. It only organises what was said; check every item before use.
+        </p>
+      )}
     </>
   );
 
-  /* ------------------------------ empty state ----------------------------- */
-  if (!report) {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        {bar}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6">
-          <div className="mx-auto max-w-xl space-y-4">
-            {banners}
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
-              <h2 className="text-[16px] font-semibold text-slate-900">Consultation report</h2>
-              <p className="mt-2 text-[13.5px] leading-relaxed text-slate-600">
-                Turns this dictation into a clinical note with a prescription: complaints, history, examination, diagnosis, medicines with
-                dose, frequency and duration, investigations, advice and follow-up.
-              </p>
-              <ul className="mt-3 list-disc space-y-1 pl-5 text-[13px] leading-relaxed text-slate-600">
-                <li>It only organises what was dictated. It never adds a diagnosis, medicine or dose of its own.</li>
-                <li>Items it couldn't find in the dictation, and medicine names not in your dictionary, are highlighted for you to check.</li>
-                <li>It runs on the language model on your own computer, so the text stays there.</li>
-              </ul>
-              {generator.unavailableReason && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-950">{generator.unavailableReason}</p>}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" className="btn-primary" disabled={!canGenerate} onClick={() => void generator.generate()} data-testid="create-report">
-                  {generating ? <Spinner /> : <SparklesIcon size={16} />} Create report from dictation
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => props.onChange(emptyReport())}>
-                  Start a blank report
-                </button>
-              </div>
-              {!transcript.trim() && <p className="mt-2 text-[12px] text-slate-400">Dictate the consultation first; the transcript is empty.</p>}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  /* -------------------------------- editor -------------------------------- */
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col bg-canvas">
       {bar}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5" data-testid="report">
-        <div className="mx-auto max-w-4xl space-y-4">
-          {banners}
-
-          <div
-            className={`rounded-xl px-4 py-3 text-[13px] ring-1 ring-inset ${
-              report.reviewed ? 'bg-emerald-50 text-emerald-950 ring-emerald-200' : 'bg-amber-50 text-amber-950 ring-amber-300'
-            }`}
-          >
-            {report.generatedAt && (
-              <p className="leading-snug">
-                Drafted by a local AI model ({report.model ?? 'unknown'}) from the dictation. It can miss or misread things: check every item,
-                especially medicines, doses and durations, against what was said.
-                {flagCount > 0 && <b> {flagCount} item{flagCount === 1 ? '' : 's'} need checking (highlighted).</b>}
-              </p>
-            )}
-            <label className="mt-2 flex items-center gap-2 font-medium">
-              <input type="checkbox" checked={report.reviewed} onChange={(e) => set({ reviewed: e.target.checked })} data-testid="reviewed" />
-              I have reviewed and corrected this report
-            </label>
-            {!report.reviewed && <p className="mt-1 text-[12px] opacity-80">Until then, printouts are marked "Draft — not reviewed".</p>}
-          </div>
-
-          {report.unclear.length > 0 && (
-            <Section title="Please check" hint="parts of the dictation the model couldn't make sense of">
-              <ul className="space-y-1.5">
-                {report.unclear.map((u, i) => (
-                  <li key={i} className="flex items-start gap-2 text-[13px] text-amber-950">
-                    <AlertIcon size={14} className="mt-0.5 shrink-0 text-amber-600" />
-                    <span className="speech-text flex-1">{u}</span>
-                    <button aria-label="Dismiss" title="Done" className="text-slate-400 hover:text-slate-700" onClick={() => set({ unclear: report.unclear.filter((_, j) => j !== i) })}>
-                      <XIcon size={14} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Section>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-6" data-testid="report">
+        {notices}
+        <article className="relative mx-auto max-w-[780px] rounded-[6px] bg-sheet px-5 py-6 shadow-[var(--shadow-sheet)] sm:px-10 sm:py-9">
+          {report && !report.reviewed && (
+            <span className="absolute top-3 right-4 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-amber-700">Draft</span>
           )}
-
-          <details className="rounded-xl border border-slate-200 bg-white p-4 [&[open]>summary]:mb-3">
-            <summary className="cursor-pointer text-[14px] font-semibold text-slate-900">
-              Clinic & doctor details <span className="text-[12px] font-normal text-slate-400">printed at the top · saved on this device</span>
-            </summary>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Clinic name"><input className={input} value={clinic.clinicName} onChange={(e) => setClinic({ clinicName: e.target.value })} /></Field>
-              <Field label="Phone"><input className={input} value={clinic.phone} onChange={(e) => setClinic({ phone: e.target.value })} /></Field>
-              <Field label="Address" className="sm:col-span-2"><input className={input} value={clinic.address} onChange={(e) => setClinic({ address: e.target.value })} /></Field>
-              <Field label="Doctor's name"><input className={input} value={clinic.doctorName} onChange={(e) => setClinic({ doctorName: e.target.value })} placeholder="Dr. …" /></Field>
-              <Field label="Qualification"><input className={input} value={clinic.qualification} onChange={(e) => setClinic({ qualification: e.target.value })} placeholder="MBBS, MD" /></Field>
-              <Field label="Registration no."><input className={input} value={clinic.registrationNo} onChange={(e) => setClinic({ registrationNo: e.target.value })} /></Field>
-            </div>
-          </details>
-
-          <Section title="Patient">
-            <div className="grid gap-3 sm:grid-cols-[2fr_1fr_1fr_1.2fr]">
-              <Field label="Name"><input className={input} value={report.patient.name} onChange={(e) => set({ patient: { ...report.patient, name: e.target.value } })} data-testid="patient-name" /></Field>
-              <Field label="Age"><input className={input} value={report.patient.age} onChange={(e) => set({ patient: { ...report.patient, age: e.target.value } })} /></Field>
-              <Field label="Sex">
-                <input className={input} list="report-sex" value={report.patient.sex} onChange={(e) => set({ patient: { ...report.patient, sex: e.target.value } })} />
-                <datalist id="report-sex"><option value="Male" /><option value="Female" /><option value="Other" /></datalist>
-              </Field>
-              <Field label="Date"><input type="date" className={input} value={report.visitDate} onChange={(e) => set({ visitDate: e.target.value })} /></Field>
-            </div>
-          </Section>
-
-          <Section title="Chief complaints" hint="one per line">
-            <AutoTextarea value={report.complaints} onChange={(v) => set({ complaints: v })} className={area} aria-label="Chief complaints" placeholder="e.g. Itching (2 weeks)" />
-          </Section>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Section title="History">
-              <AutoTextarea value={report.history} onChange={(v) => set({ history: v })} className={area} aria-label="History" />
-            </Section>
-            <Section title="Examination" hint="findings, vitals">
-              <AutoTextarea value={report.examination} onChange={(v) => set({ examination: v })} className={area} aria-label="Examination" />
-            </Section>
-          </div>
-
-          <Section
-            title="Diagnosis"
-            action={
-              <button type="button" className={ADD_BTN} onClick={() => set({ diagnosis: [...report.diagnosis, { id: createId('d_'), text: '', source: '', flags: [] }] })}>
-                <PlusIcon size={14} /> Add
-              </button>
-            }
-          >
-            {report.diagnosis.length === 0 && <p className="text-[13px] text-slate-400">No diagnosis was dictated.</p>}
-            <div className="space-y-2">
-              {report.diagnosis.map((d) => (
-                <div key={d.id}>
-                  <div className="flex items-center gap-2">
-                    <input className={input} value={d.text} onChange={(e) => setDx(d.id, { text: e.target.value })} aria-label="Diagnosis" />
-                    <button aria-label="Remove diagnosis" className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => set({ diagnosis: report.diagnosis.filter((x) => x.id !== d.id) })}>
-                      <XIcon size={15} />
-                    </button>
-                  </div>
-                  <ItemNotes source={d.source} flags={d.flags.map((f) => FLAG_TEXT[f])} />
-                </div>
-              ))}
-            </div>
-          </Section>
-
-          <Section
-            title="Medicines (Rx)"
-            action={
-              <button type="button" className={ADD_BTN} onClick={() => set({ medicines: [...report.medicines, emptyMedicine()] })} data-testid="add-medicine">
-                <PlusIcon size={14} /> Add medicine
-              </button>
-            }
-          >
-            {report.medicines.length === 0 && <p className="text-[13px] text-slate-400">No medicines were dictated.</p>}
-            <div className="space-y-3">
-              {report.medicines.map((m, i) => {
-                const dict = dictionaryStatus(matcher, m.name);
-                const flagged = m.flags.length > 0 || dict.issues.length > 0;
-                return (
-                  <div key={m.id} className={`rounded-lg p-3 ring-1 ring-inset ${flagged ? 'bg-amber-50/50 ring-amber-300' : 'bg-slate-50 ring-slate-200'}`} data-testid="medicine">
-                    <div className="mb-2 flex items-center gap-2">
-                      <span className="text-[12px] font-semibold text-slate-500">{i + 1}.</span>
-                      <input className={`${input} font-medium`} value={m.name} onChange={(e) => setMed(m.id, { name: e.target.value })} aria-label="Medicine name" placeholder="Medicine" />
-                      <input className={`${input} max-w-[8rem]`} value={m.strength} onChange={(e) => setMed(m.id, { strength: e.target.value })} aria-label="Strength" placeholder="Strength" />
-                      <button aria-label="Remove medicine" className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" onClick={() => set({ medicines: report.medicines.filter((x) => x.id !== m.id) })}>
-                        <XIcon size={15} />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                      <Field label="Dose"><input className={input} value={m.dose} onChange={(e) => setMed(m.id, { dose: e.target.value })} placeholder="1 tablet" /></Field>
-                      <Field label="How often"><input className={input} value={m.frequency} onChange={(e) => setMed(m.id, { frequency: e.target.value })} placeholder="twice daily / 1-0-1" /></Field>
-                      <Field label="When"><input className={input} value={m.timing} onChange={(e) => setMed(m.id, { timing: e.target.value })} placeholder="after food" /></Field>
-                      <Field label="How long"><input className={input} value={m.duration} onChange={(e) => setMed(m.id, { duration: e.target.value })} placeholder="5 days" /></Field>
-                      <Field label="Route"><input className={input} value={m.route} onChange={(e) => setMed(m.id, { route: e.target.value })} placeholder="oral" /></Field>
-                      <Field label="Instructions" className="col-span-1 md:col-span-3"><input className={input} value={m.instructions} onChange={(e) => setMed(m.id, { instructions: e.target.value })} /></Field>
-                    </div>
-                    <ItemNotes
-                      source={m.source}
-                      flags={m.flags.map((f) => FLAG_TEXT[f])}
-                      extra={
-                        dict.issues.length > 0 ? (
-                          <Flag>
-                            Not in medicine dictionary. Did you mean{' '}
-                            {dict.issues[0].suggestions.map((s, k) => (
-                              <button key={s} type="button" className="underline decoration-dotted hover:text-amber-700" onClick={() => setMed(m.id, { name: applyMedicineFix(m.name, dict.issues[0], s) })}>
-                                {s}
-                                {k < dict.issues[0].suggestions.length - 1 ? ',' : ''}
-                              </button>
-                            ))}
-                            ?
-                          </Flag>
-                        ) : m.name.trim() && !dict.known ? (
-                          <Flag tone="slate">Not in your medicine dictionary</Flag>
-                        ) : null
-                      }
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </Section>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Section title="Investigations" hint="one per line">
-              <AutoTextarea value={report.investigations} onChange={(v) => set({ investigations: v })} className={area} aria-label="Investigations" />
-            </Section>
-            <Section title="Advice" hint="one per line">
-              <AutoTextarea value={report.advice} onChange={(v) => set({ advice: v })} className={area} aria-label="Advice" />
-            </Section>
-          </div>
-
-          <Section title="Follow-up">
-            <input className={input} value={report.followUp} onChange={(e) => set({ followUp: e.target.value })} placeholder="e.g. After 2 weeks" aria-label="Follow-up" />
-          </Section>
-          <div className="h-6" />
-        </div>
+          <Letterhead clinic={clinic} />
+          {report ? body : emptyBody}
+        </article>
+        {props.pending > 0 && !props.recording && (
+          <p className="mx-auto mt-3 max-w-[780px] text-[12.5px] text-slate-500">Some speech is still being transcribed; the report updates when it's done.</p>
+        )}
+        <div className="h-6" />
       </div>
-      <ReportPrint report={report} clinic={clinic} />
+      {report && <ReportPrint report={report} clinic={clinic} />}
     </div>
   );
 }
@@ -439,7 +549,7 @@ export function ReportPanel(props: ReportPanelProps) {
 function ItemNotes({ source, flags, extra }: { source: string; flags: string[]; extra?: ReactNode }) {
   if (!source && !flags.length && !extra) return null;
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1.5 text-[12px]">
       {flags.map((f) => (
         <Flag key={f}>
           <AlertIcon size={12} /> {f}
@@ -447,7 +557,7 @@ function ItemNotes({ source, flags, extra }: { source: string; flags: string[]; 
       ))}
       {extra}
       {source && (
-        <span className="speech-text text-slate-500" title="Words in the dictation this came from">
+        <span className="speech-text text-slate-400" title="Words in the transcript this came from">
           Heard: “{source}”
         </span>
       )}

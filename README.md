@@ -378,7 +378,7 @@ There are no cloud speech API keys in this project. A paid, India-hosted alterna
 
 ### 10.11 Sentence check ("Hi why am Rahul" → "Hi I am Rahul")
 
-After sentences are recognised, the app sends the newest unedited sentences, plus a little preceding context, to the speech server's **local language model**. Sentences that probably contain a misheard word get a blue **"Possibly misheard — did you mean …"** card with the changed words highlighted. Nothing changes until you tap **Use suggestion**, and undo works. Use **Check sentences** in the transcript toolbar to run it manually.
+After sentences are recognised, the app sends the newest unedited sentences, plus a little preceding context, to the speech server's **local language model**. Sentences that probably contain a misheard word get a marigold **✦** at the end of the line. Tap it to see the suggested sentence with the changed words highlighted; nothing changes until you tap **Use suggestion**, and undo works. Use **Check sentences** in the transcript toolbar to run it manually.
 
 - **Private:** the model runs on your machine. The transcript text never goes to a cloud AI service.
 - **Safety:**
@@ -398,6 +398,15 @@ It needs the speech server (URL + token in Voice settings) even when recognition
 **Limitation:** the suggestion quality depends on the local model and **has not been evaluated** on Hindi or Hinglish clinical dictation. Treat it as a helper and judge it with your own samples. Running the model and Whisper on the same GPU slows both, so the app waits until pending transcription is done before checking.
 
 ### 10.12 Consultation report (clinical note + prescription)
+
+**Live report.** On wide screens (≥ 1240 px) the report sits beside the transcript as a prescription sheet and **writes itself while you record**:
+- The first draft appears after a few sentences, then refreshes from everything said so far (at most every 20 s while recording, once more after you stop). Changed sections are briefly highlighted.
+- **Who's speaking** (left panel) tells the model how to read the transcript:
+  - **Doctor dictating:** only the doctor speaks.
+  - **Doctor + patient:** the consultation itself is recorded without speaker labels. Complaints and history come from what the patient says; diagnosis, medicines, tests, advice and follow-up come **only from the doctor**. A patient's own guess is not treated as a diagnosis.
+- As soon as you edit the report, live updates stop so your edits are never overwritten. A banner then offers **Create again** if more was said.
+- On narrower screens, use **Report** in the transcript toolbar. Turn live drafting off in Voice settings ("Write the report while recording").
+- Transcription and the report share the GPU, so drafts wait until pending transcription is done.
 
 Dictate the whole consultation (complaints, history, findings, diagnosis, medicines with dose, frequency and duration, tests, advice, follow-up) in rough Hinglish, Hindi or English. Then tap **Create report** in the transcript toolbar. The speech server's local language model organises it into an editable **clinical note with a prescription table**:
 

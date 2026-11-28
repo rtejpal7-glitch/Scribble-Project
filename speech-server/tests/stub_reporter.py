@@ -8,7 +8,8 @@ class StubReporter:
     def describe(self):
         return {"backend": "stub", "model": "stub-report", "enabled": True}
 
-    def generate(self, language, transcript, medicines):
+    def generate(self, language, transcript, medicines, mode="dictation"):
+        self.last_mode = mode
         return {
             "patient": {"name": "Rahul", "age": 32, "sex": "male"},
             "chief_complaints": [{"complaint": "Itching", "duration": "2 weeks"}, "Rash on arms"],

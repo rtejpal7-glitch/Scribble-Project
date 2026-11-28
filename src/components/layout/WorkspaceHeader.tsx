@@ -21,11 +21,11 @@ export function WorkspaceHeader({ title, documentsLabel, newLabel = 'New', onOpe
     else setDraft(title);
   };
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-2 sm:px-3">
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-slate-200 bg-chrome px-2 sm:px-3">
       <button
         type="button"
         onClick={onOpenDocuments}
-        className="inline-flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] font-medium text-slate-700 hover:bg-slate-100"
+        className="inline-flex h-9 items-center gap-2 rounded-lg px-2.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
         aria-label={`Open ${documentsLabel.toLowerCase()}`}
       >
         <NotebookIcon /> <span className="hidden sm:inline">{documentsLabel}</span>
@@ -43,13 +43,13 @@ export function WorkspaceHeader({ title, documentsLabel, newLabel = 'New', onOpe
           }
         }}
         aria-label="Document title"
-        className="min-w-0 flex-1 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold text-slate-900 outline-none hover:border-slate-200 focus:border-blue-500"
+        className="min-w-0 flex-1 truncate rounded-md border border-transparent bg-transparent px-2 py-1 font-serif text-[16.5px] font-semibold text-slate-900 outline-none hover:border-slate-200 focus:border-blue-500"
       />
       {right}
       <button
         type="button"
         onClick={onNewDocument}
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-slate-600 hover:bg-slate-100"
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold text-blue-700 ring-1 ring-blue-200 ring-inset hover:bg-blue-50"
       >
         <PlusIcon size={16} /> <span className="hidden sm:inline">{newLabel}</span>
       </button>

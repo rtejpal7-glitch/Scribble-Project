@@ -28,10 +28,18 @@ describe('consultation report', () => {
   });
 
   it('keeps patient details the doctor typed when regenerating', () => {
-    const prev = { ...emptyReport(), reviewed: true, patient: { name: 'Rahul Verma', age: '', sex: '' } };
+    const prev = { ...emptyReport(), reviewed: true, edited: true, patient: { name: 'Rahul Verma', age: '', sex: '' } };
     const r = reportFromServer(draft, { model: 'm', transcriptHash: 'h' }, prev);
     expect(r.patient).toEqual({ name: 'Rahul Verma', age: '32', sex: 'male' });
     expect(r.reviewed).toBe(false);
+    expect(r.edited).toBe(false);
+  });
+
+  it('an automatic draft is fully replaced by the next one', () => {
+    const auto = { ...emptyReport(), patient: { name: 'Rahu', age: '', sex: '' } };
+    const r = reportFromServer(draft, { model: 'm', transcriptHash: 'h', mode: 'conversation' }, auto);
+    expect(r.patient.name).toBe('Rahul');
+    expect(r.mode).toBe('conversation');
   });
 
   it('text export marks drafts and lists the prescription', () => {

@@ -6,6 +6,9 @@
  * doctor reviews and edits everything.
  */
 
+/** Who is speaking in the recording. */
+export type ConsultationMode = 'dictation' | 'conversation';
+
 export type ReportFlag = 'name-not-in-transcript' | 'source-not-found' | 'number-not-in-transcript';
 
 export interface ReportDiagnosis {
@@ -61,6 +64,10 @@ export interface ClinicalReport {
   unclear: string[];
   /** The doctor confirmed they reviewed this report. */
   reviewed: boolean;
+  /** The doctor changed the report; live updates stop so their edits are never overwritten. */
+  edited: boolean;
+  /** Consultation mode the draft was made with. */
+  mode?: ConsultationMode;
 }
 
 /** Shape returned by POST /v1/report on the speech server. */

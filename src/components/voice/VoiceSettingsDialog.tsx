@@ -62,7 +62,7 @@ export function VoiceSettingsDialog({ open, settings, recording, onClose, onSave
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-900/25 sm:items-center sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={panel}
         role="dialog"
@@ -171,6 +171,17 @@ export function VoiceSettingsDialog({ open, settings, recording, onClose, onSave
                   e.g. “Hi why am Rahul” → “Hi I am Rahul”. Uses a local AI model on your speech server (Ollama, see README), so
                   the text stays on your machine. Needs the server URL and token above, even when you use the browser engine.
                   Suggestions are never applied without your tap.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" className="mt-1" checked={s.liveReport} onChange={(e) => patch({ liveReport: e.target.checked })} data-testid="live-report-setting" />
+              <span>
+                <span className="block text-[13.5px] font-medium text-slate-900">Write the report while recording</span>
+                <span className="block text-[12.5px] leading-snug text-slate-500">
+                  The clinical note and prescription are drafted from what has been said so far and updated as the consultation goes on.
+                  Uses the local AI model on your speech server. Live updates stop once you edit the report, so your changes are never
+                  overwritten.
                 </span>
               </span>
             </label>

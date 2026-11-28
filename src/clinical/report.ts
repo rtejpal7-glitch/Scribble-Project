@@ -1,4 +1,4 @@
-import type { ClinicalReport, ClinicProfile, ReportMedicine, ServerReport } from '../types/report';
+import type { ClinicalReport, ClinicProfile, ConsultationMode, ReportMedicine, ServerReport } from '../types/report';
 import { createId } from '../utils/id';
 
 export function todayIso(): string {
@@ -39,6 +39,7 @@ export function emptyReport(): ClinicalReport {
     followUp: '',
     unclear: [],
     reviewed: false,
+    edited: false,
   };
 }
 
@@ -48,11 +49,12 @@ export function emptyReport(): ClinicalReport {
  */
 export function reportFromServer(
   draft: ServerReport,
-  meta: { model: string | null; transcriptHash: string },
+  meta: { model: string | null; transcriptHash: string; mode?: ConsultationMode },
   previous?: ClinicalReport | null,
 ): ClinicalReport {
   const keep = (typed: string | undefined, spoken: string) => (typed && typed.trim() ? typed : spoken);
-  const prevPatient = previous?.patient;
+  // Only details the doctor edited are kept; an automatic draft is fully replaced by the newer one.
+  const prevPatient = previous?.edited ? previous.patient : undefined;
   return {
     ...emptyReport(),
     generatedAt: Date.now(),
@@ -74,6 +76,8 @@ export function reportFromServer(
     followUp: draft.follow_up,
     unclear: draft.unclear,
     reviewed: false,
+    edited: false,
+    mode: meta.mode,
   };
 }
 
@@ -90,6 +94,7 @@ export function normalizeReport(raw: unknown): ClinicalReport | undefined {
     medicines: Array.isArray(r.medicines) ? r.medicines : [],
     unclear: Array.isArray(r.unclear) ? r.unclear : [],
     reviewed: !!r.reviewed,
+    edited: r.edited ?? !!r.reviewed,
   };
 }
 

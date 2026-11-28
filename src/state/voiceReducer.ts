@@ -9,7 +9,7 @@ import { createId } from '../utils/id';
 import type { ClinicalReport } from '../types/report';
 import { normalizeReport } from '../clinical/report';
 
-export function createVoiceDocument(title = 'Untitled dictation', id: string = createId('v_'), language: SpeechLanguage = 'hinglish'): VoiceDocument {
+export function createVoiceDocument(title = 'Untitled consultation', id: string = createId('v_'), language: SpeechLanguage = 'hinglish'): VoiceDocument {
   const now = Date.now();
   return { schemaVersion: 1, kind: 'voice', id, title, createdAt: now, updatedAt: now, language, segments: [], recordings: [], evaluations: [] };
 }
@@ -19,7 +19,7 @@ export function normalizeVoiceDocument(raw: VoiceDocument): VoiceDocument {
     schemaVersion: 1,
     kind: 'voice',
     id: raw.id,
-    title: raw.title || 'Untitled dictation',
+    title: raw.title || 'Untitled consultation',
     createdAt: raw.createdAt ?? Date.now(),
     updatedAt: raw.updatedAt ?? Date.now(),
     language: raw.language ?? 'hinglish',
@@ -138,7 +138,7 @@ export function voiceReducer(state: VoiceState, action: VoiceAction): VoiceState
 
   switch (action.type) {
     case 'setTitle': {
-      const title = action.title.trim() || 'Untitled dictation';
+      const title = action.title.trim() || 'Untitled consultation';
       return title === doc.title ? state : changed(state, touch(doc, { title }));
     }
     case 'setLanguage':

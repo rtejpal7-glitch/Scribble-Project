@@ -1,11 +1,84 @@
 @import 'tailwindcss';
 
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/fonts/dm-sans.woff') format('woff');
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Lora';
+  src: url('/fonts/lora.woff') format('woff');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------------------
+ * InkFlow palette. Blue-black ink on cool paper; Prussian blue for actions;
+ * marigold for "look at this" (suggestions, items to check); red only for
+ * recording and destructive actions. Tailwind's slate / blue / amber scales are
+ * remapped so every component picks the palette up.
+ * ------------------------------------------------------------------------- */
 @theme {
-  /* Surfaces that are not plain white (workspace around pages, side panels, top bar). */
-  --color-canvas: #eceef1;
-  --color-panel: #f7f8fa;
-  --color-chrome: #fbfbfc;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --color-canvas: #e9edf4;
+  --color-panel: #f6f7fa;
+  --color-chrome: #ffffff;
+  --color-sheet: #fffffd;
+  --color-sheet-rule: #d7dce8;
+
+  --color-slate-50: #f6f7fa;
+  --color-slate-100: #eceff5;
+  --color-slate-200: #dde2ec;
+  --color-slate-300: #c4cbda;
+  --color-slate-400: #9099b0;
+  --color-slate-500: #6a7390;
+  --color-slate-600: #515a75;
+  --color-slate-700: #3d455e;
+  --color-slate-800: #2a3148;
+  --color-slate-900: #172036;
+  --color-slate-950: #0e1424;
+
+  --color-blue-50: #eff3fb;
+  --color-blue-100: #dce4f5;
+  --color-blue-200: #bccbeb;
+  --color-blue-300: #8fa6da;
+  --color-blue-400: #5f7ec4;
+  --color-blue-500: #3f61af;
+  --color-blue-600: #2b4c9b;
+  --color-blue-700: #243f82;
+  --color-blue-800: #1f356b;
+  --color-blue-900: #1b2d58;
+  --color-blue-950: #121d3a;
+
+  --color-amber-50: #fef7e6;
+  --color-amber-100: #fcebc0;
+  --color-amber-200: #f8d98a;
+  --color-amber-300: #f2c255;
+  --color-amber-400: #ebae2e;
+  --color-amber-500: #e39a12;
+  --color-amber-600: #c27c0a;
+  --color-amber-700: #9a5f0c;
+  --color-amber-800: #7b4b10;
+  --color-amber-900: #5e3a10;
+  --color-amber-950: #3a230a;
+
+  --color-marigold-50: var(--color-amber-50);
+  --color-marigold-100: var(--color-amber-100);
+  --color-marigold-200: var(--color-amber-200);
+  --color-marigold-300: var(--color-amber-300);
+  --color-marigold-400: var(--color-amber-400);
+  --color-marigold-500: var(--color-amber-500);
+  --color-marigold-600: var(--color-amber-600);
+  --color-marigold-700: var(--color-amber-700);
+
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: 'Lora', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+
+  --shadow-sheet: 0 1px 2px rgb(23 32 54 / 0.06), 0 10px 30px -8px rgb(23 32 54 / 0.14);
+  --shadow-orb: 0 10px 28px -6px rgb(43 76 155 / 0.45);
+  --shadow-orb-live: 0 10px 30px -6px rgb(214 69 61 / 0.5);
 }
 
 @layer base {
@@ -39,10 +112,10 @@
   .btn-primary,
   .btn-secondary,
   .btn-danger {
-    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
   }
   .btn-primary {
-    @apply bg-slate-900 text-white hover:bg-slate-800;
+    @apply bg-blue-600 text-white shadow-[0_1px_0_rgb(0_0_0/0.08)] hover:bg-blue-700 disabled:opacity-50;
   }
   .btn-secondary {
     @apply bg-white text-slate-700 ring-1 ring-slate-300 ring-inset hover:bg-slate-50;
@@ -65,7 +138,7 @@
 
 /* Mixed English / Hindi text: prefer fonts with good Devanagari on iPad, Windows and Android. */
 .speech-text {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Kohinoor Devanagari', 'Nirmala UI', 'Noto Sans Devanagari', Mangal, sans-serif;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Kohinoor Devanagari', 'Nirmala UI', 'Noto Sans Devanagari', Mangal, sans-serif;
 }
 
 .no-scrollbar {
@@ -88,54 +161,47 @@
  * ------------------------------------------------------------------------- */
 html.dark {
   color-scheme: dark;
-  --color-canvas: oklch(0.155 0.01 264);
-  --color-panel: oklch(0.175 0.011 264);
-  --color-chrome: oklch(0.195 0.012 264);
-  --color-white: oklch(0.215 0.012 264);
-  --color-slate-50: oklch(0.19 0.012 264);
-  --color-slate-100: oklch(0.27 0.016 264);
-  --color-slate-200: oklch(0.33 0.018 264);
-  --color-slate-300: oklch(0.42 0.02 264);
-  --color-slate-400: oklch(0.56 0.02 264);
-  --color-slate-500: oklch(0.66 0.018 264);
-  --color-slate-600: oklch(0.75 0.015 264);
-  --color-slate-700: oklch(0.83 0.012 264);
-  --color-slate-800: oklch(0.89 0.008 264);
-  --color-slate-900: oklch(0.94 0.005 264);
-  --color-slate-950: oklch(0.97 0.003 264);
-  --color-blue-50: oklch(28.2% 0.091 267.935);
-  --color-blue-100: oklch(37.9% 0.146 265.522);
-  --color-blue-200: oklch(42.4% 0.199 265.638);
-  --color-blue-300: oklch(48.8% 0.243 264.376);
-  --color-blue-400: oklch(54.6% 0.245 262.881);
-  --color-blue-500: oklch(62.3% 0.214 259.815);
-  --color-blue-600: oklch(70.7% 0.165 254.624);
-  --color-blue-700: oklch(80.9% 0.105 251.813);
-  --color-blue-800: oklch(88.2% 0.059 254.128);
-  --color-blue-900: oklch(93.2% 0.032 255.585);
-  --color-blue-950: oklch(97% 0.014 254.604);
-  --color-red-50: oklch(25.8% 0.092 26.042);
-  --color-red-100: oklch(39.6% 0.141 25.723);
-  --color-red-200: oklch(44.4% 0.177 26.899);
-  --color-red-300: oklch(50.5% 0.213 27.518);
-  --color-red-400: oklch(57.7% 0.245 27.325);
-  --color-red-500: oklch(63.7% 0.237 25.331);
-  --color-red-600: oklch(70.4% 0.191 22.216);
-  --color-red-700: oklch(80.8% 0.114 19.571);
-  --color-red-800: oklch(88.5% 0.062 18.334);
-  --color-red-900: oklch(93.6% 0.032 17.717);
-  --color-red-950: oklch(97.1% 0.013 17.38);
-  --color-amber-50: oklch(27.9% 0.077 45.635);
-  --color-amber-100: oklch(41.4% 0.112 45.904);
-  --color-amber-200: oklch(47.3% 0.137 46.201);
-  --color-amber-300: oklch(55.5% 0.163 48.998);
-  --color-amber-400: oklch(66.6% 0.179 58.318);
-  --color-amber-500: oklch(76.9% 0.188 70.08);
-  --color-amber-600: oklch(82.8% 0.189 84.429);
-  --color-amber-700: oklch(87.9% 0.169 91.605);
-  --color-amber-800: oklch(92.4% 0.12 95.746);
-  --color-amber-900: oklch(96.2% 0.059 95.617);
-  --color-amber-950: oklch(98.7% 0.022 95.277);
+  --color-canvas: #0c111d;
+  --color-panel: #111827;
+  --color-chrome: #0f1626;
+  --color-sheet: #172033;
+  --color-sheet-rule: #2c3753;
+  --color-white: #151d2f;
+  --color-slate-50: #121a2b;
+  --color-slate-100: #1c2540;
+  --color-slate-200: #27314d;
+  --color-slate-300: #36415f;
+  --color-slate-400: #5a6685;
+  --color-slate-500: #7e89a6;
+  --color-slate-600: #a0aac4;
+  --color-slate-700: #bfc7db;
+  --color-slate-800: #d7ddeb;
+  --color-slate-900: #e8ecf5;
+  --color-slate-950: #f3f5fa;
+  --color-blue-50: #16203d;
+  --color-blue-100: #1c2a52;
+  --color-blue-200: #26376c;
+  --color-blue-300: #33498c;
+  --color-blue-400: #4a66b3;
+  --color-blue-500: #6582d2;
+  --color-blue-600: #88a3ea;
+  --color-blue-700: #abbff3;
+  --color-blue-800: #cbd8f8;
+  --color-blue-900: #e2e9fc;
+  --color-blue-950: #f1f4fd;
+  --color-amber-50: #2a210f;
+  --color-amber-100: #403114;
+  --color-amber-200: #5c4517;
+  --color-amber-300: #85631c;
+  --color-amber-400: #b98a25;
+  --color-amber-500: #eeb53b;
+  --color-amber-600: #f4c55e;
+  --color-amber-700: #f7d483;
+  --color-amber-800: #fae3ab;
+  --color-amber-900: #fcefcf;
+  --color-amber-950: #fef8e9;
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.5);
+  --shadow-orb: 0 10px 28px -6px rgb(101 130 210 / 0.45);
   --color-emerald-50: oklch(26.2% 0.051 172.552);
   --color-emerald-100: oklch(37.8% 0.077 168.94);
   --color-emerald-200: oklch(43.2% 0.095 166.913);
@@ -287,4 +353,58 @@ html.dark {
   width: 200px;
   border-bottom: 1px solid #111;
   margin-bottom: 4px;
+}
+
+/* ------------------------------ motion -------------------------------- */
+/* One orchestrated moment: report sections that just changed are "inked in". */
+@keyframes ink-in {
+  0% {
+    background-color: var(--color-amber-100);
+    box-shadow: -10px 0 0 0 var(--color-amber-100), 10px 0 0 0 var(--color-amber-100);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: -10px 0 0 0 transparent, 10px 0 0 0 transparent;
+  }
+}
+.ink-in {
+  animation: ink-in 1.8s ease-out;
+  border-radius: 4px;
+}
+@keyframes live-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+.live-ring {
+  animation: live-ring 1.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-in,
+  .live-ring,
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+/* Fields on the prescription sheet look like text on paper until touched. */
+.sheet-field {
+  background: transparent;
+  border-radius: 4px;
+  outline: none;
+  transition: background-color 0.12s, box-shadow 0.12s;
+}
+.sheet-field:hover {
+  background: color-mix(in srgb, var(--color-slate-100) 60%, transparent);
+}
+.sheet-field:focus {
+  background: var(--color-white);
+  box-shadow: 0 0 0 1.5px var(--color-blue-400);
+}
+.sheet-field::placeholder {
+  color: var(--color-slate-300);
 }

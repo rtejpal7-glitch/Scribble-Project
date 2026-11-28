@@ -1,3 +1,4 @@
+import type { ConsultationMode } from '../../types/report';
 import type { SpeechEngineId } from '../../types/speech';
 import type { SpeechRecognitionProvider } from './SpeechRecognitionProvider';
 import { WhisperServerProvider } from './WhisperServerProvider';
@@ -22,6 +23,10 @@ export interface SpeechSettings {
   vocabulary: string;
   /** Suggest corrections for sentences that don't make sense (local AI model on the speech server). */
   sentenceCheck: boolean;
+  /** Who is speaking: the doctor dictating, or a doctor-patient conversation. */
+  consultationMode: ConsultationMode;
+  /** Draft the consultation report automatically while recording. */
+  liveReport: boolean;
 }
 
 const KEY = 'inkflow:speech-settings';
@@ -37,6 +42,8 @@ export function defaultSpeechSettings(): SpeechSettings {
     paragraphPauseSec: 4,
     vocabulary: '',
     sentenceCheck: true,
+    consultationMode: 'dictation',
+    liveReport: true,
   };
 }
 

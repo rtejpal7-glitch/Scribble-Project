@@ -43,7 +43,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       {pending && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/25 p-4"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
           onPointerDown={(e) => e.target === e.currentTarget && close(false)}
         >
           <div

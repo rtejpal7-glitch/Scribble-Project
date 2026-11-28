@@ -36,7 +36,7 @@ const TABS: Array<{ id: WorkspaceId; label: string; icon: ReactNode }> = [
 /** Segmented control switching between the two input workspaces. */
 export function WorkspaceTabs({ active, onChange, badges }: Props) {
   return (
-    <div role="tablist" aria-label="Input workspace" className="inline-flex rounded-xl bg-slate-100 p-1">
+    <div role="tablist" aria-label="Input workspace" className="inline-flex h-14 items-stretch gap-1">
       {TABS.map((t) => {
         const selected = t.id === active;
         return (
@@ -47,8 +47,8 @@ export function WorkspaceTabs({ active, onChange, badges }: Props) {
             aria-selected={selected}
             aria-controls={`panel-${t.id}`}
             onClick={() => onChange(t.id)}
-            className={`relative inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-[13.5px] font-medium whitespace-nowrap transition-colors sm:px-4 ${
-              selected ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-900/5' : 'text-slate-500 hover:text-slate-800'
+            className={`relative inline-flex items-center gap-2 px-3 text-[14px] font-semibold whitespace-nowrap transition-colors after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:transition-colors sm:px-3.5 ${
+              selected ? 'text-slate-900 after:bg-blue-600' : 'text-slate-500 after:bg-transparent hover:text-slate-800'
             }`}
           >
             {t.icon}
