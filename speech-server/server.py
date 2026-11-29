@@ -72,7 +72,9 @@ def decode_wav(data: bytes) -> tuple[np.ndarray, float]:
     return audio, audio.size / TARGET_RATE
 
 
-def make_handler(settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None):
+def make_handler(
+    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None
+):
     max_body = settings.max_audio_seconds * TARGET_RATE * 2 * 2 + 4096  # generous (allows 32-bit / stereo)
 
     class Handler(BaseHTTPRequestHandler):
@@ -161,8 +163,11 @@ def make_handler(settings: Settings, engine: Engine, suggester: Suggester | None
             if reporter is None:
                 return self._error(503, "report_disabled", "Reports are turned off on the server (REPORT_BACKEND=off).", started)
             try:
-                run = run_translate if self.path.split("?")[0] == "/v1/translate" else run_report
-                result = run(reporter, body if isinstance(body, dict) else {})
+                payload = body if isinstance(body, dict) else {}
+                if self.path.split("?")[0] == "/v1/translate":
+                    result = run_translate(reporter, payload)
+                else:
+                    result = run_report(reporter, payload, translator)
             except ValueError as e:
                 return self._error(400, "bad_request", str(e), started)
             except SuggestError as e:
@@ -257,9 +262,9 @@ def make_handler(settings: Settings, engine: Engine, suggester: Suggester | None
 
 
 def build_server(
-    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None
+    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None
 ) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((settings.host, settings.port), make_handler(settings, engine, suggester, reporter))
+    httpd = ThreadingHTTPServer((settings.host, settings.port), make_handler(settings, engine, suggester, reporter, translator))
     httpd.daemon_threads = True
     if settings.ssl_certfile and settings.ssl_keyfile:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -293,7 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     if suggester is not None and settings.preload and hasattr(suggester, "warm_up"):
         threading.Thread(target=suggester.warm_up, name="suggest-warmup", daemon=True).start()
     reporter = load_reporter(settings.report_backend, settings.report_url, settings.report_model, settings.suggest_api_key)
-    httpd = build_server(settings, engine, suggester, reporter)
+    translator = None
+    if reporter is not None and settings.translate_model and settings.translate_model != settings.report_model:
+        translator = load_reporter(settings.report_backend, settings.report_url, settings.translate_model, settings.suggest_api_key)
+    httpd = build_server(settings, engine, suggester, reporter, translator)
     scheme = "https" if settings.ssl_certfile else "http"
     log.info("InkFlow speech server on %s://%s:%d (engine: %s)", scheme, settings.host, settings.port, engine.name)
     for mode, cfg in settings.modes.items():
@@ -301,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Allowed origins: %s", ", ".join(settings.allowed_origins) or "(none)")
     log.info("Sentence check: %s", f"{suggester.name} ({suggester.describe().get('model')})" if suggester else "off")
     log.info("Reports: %s", f"{reporter.name} ({reporter.describe().get('model')})" if reporter else "off")
+    if reporter is not None:
+        log.info("Report translation (Hinglish -> English): %s", translator.describe().get("model") if translator else reporter.describe().get("model"))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

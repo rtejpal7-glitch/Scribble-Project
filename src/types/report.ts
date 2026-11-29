@@ -9,7 +9,7 @@
 /** Who is speaking in the recording. */
 export type ConsultationMode = 'dictation' | 'conversation';
 
-export type ReportFlag = 'name-not-in-transcript' | 'source-not-found' | 'number-not-in-transcript';
+export type ReportFlag = 'name-not-in-transcript' | 'source-not-found' | 'number-not-in-transcript' | 'not-stated-as-diagnosis';
 
 export interface ReportDiagnosis {
   id: string;
@@ -110,4 +110,5 @@ export const FLAG_TEXT: Record<ReportFlag, string> = {
   'name-not-in-transcript': 'Name not found in the dictation',
   'source-not-found': "Couldn't find where this was said",
   'number-not-in-transcript': 'Number not found in the dictation',
+  'not-stated-as-diagnosis': 'Check: was this said as the diagnosis?',
 };

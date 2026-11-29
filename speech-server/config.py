@@ -80,6 +80,9 @@ class Settings:
     report_backend: str = "ollama"
     report_url: str = ""
     report_model: str = ""
+    # Model that translates Hinglish sentences to English before the report is drafted
+    # (small and fast; defaults to the sentence-check model, else the report model).
+    translate_model: str = ""
 
 
 DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
@@ -110,6 +113,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         report_backend=os.environ.get("REPORT_BACKEND", os.environ.get("SUGGEST_BACKEND", "ollama")),
         report_url=os.environ.get("REPORT_URL", os.environ.get("SUGGEST_URL", "")),
         report_model=os.environ.get("REPORT_MODEL", "qwen2.5:7b-instruct"),
+        translate_model=os.environ.get("TRANSLATE_MODEL", os.environ.get("SUGGEST_MODEL", "")),
     )
     s.modes = {
         # Indian English: multilingual Whisper, English decoding.

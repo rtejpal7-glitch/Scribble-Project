@@ -390,7 +390,7 @@ export function ReportPanel(props: ReportPanelProps) {
       )}
       {report && report.unclear.length > 0 && (
         <div className="rounded-xl bg-amber-50 px-3.5 py-2.5">
-          <div className="text-[13px] font-semibold text-amber-950">Please check: the model couldn't make sense of these parts</div>
+          <div className="text-[13px] font-semibold text-amber-950">Please check: things said that may be missing, misheard or unclear</div>
           <ul className="mt-1 space-y-1">
             {report.unclear.map((u, i) => (
               <li key={i} className="flex items-start gap-2 text-[13px] text-amber-950">

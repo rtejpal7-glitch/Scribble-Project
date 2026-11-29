@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import difflib
 import json
+from collections import OrderedDict
 import re
 import time
 from typing import Protocol
@@ -28,9 +29,13 @@ from report_language import (
     TO_ENGLISH_PROMPT,
     TO_HINDI_PROMPT,
     apply_glossary,
+    coverage_notes,
+    diagnosis_stated,
     looks_hinglish,
+    numbers_in,
     numbers_preserved,
     repair_medicine,
+    split_sentences,
 )
 from suggest import LANGUAGE_DESCRIPTIONS, SuggestError, _post_json
 
@@ -48,11 +53,13 @@ Work out who is speaking from what is said: the doctor asks questions, examines,
 
 SYSTEM_PROMPT = """{intro}
 
+The transcript is given line by line. Lines spoken in Hindi/Hinglish are followed by "=>" and a machine translation into English: use the English to understand the line, but take medicine names and numbers from the original words, and quote the original words in "source".
 Rules:
 - Use ONLY what is said in the transcript. Never add a diagnosis, medicine, dose, test, advice or follow-up that was not said. If something is not mentioned, leave it empty ("" or []).
 - Write EVERY field in clear, concise clinical English, even when the dictation is in Hindi or Hinglish. No Hindi or Hinglish words may remain (e.g. "bukhar" -> "fever", "khansi" -> "cough", "gale mein dard" -> "sore throat", "CBC karwa lijiye" -> "CBC"). Only the "source" fields stay in the original words.
 - Copy medicine names, strengths, numbers and durations exactly as said, converting number words to digits (e.g. "do hafte" -> "2 weeks", "paanch din" -> "5 days", "six fifty mg" -> "650 mg").
-- Diagnosis: only what the doctor stated as the diagnosis or impression. Add "(provisional)" only if the doctor said so.
+- Include EVERY symptom, finding and measured value that is mentioned (fever, temperature, BP, pulse, weight, red throat…): symptoms in chief_complaints/history, findings and values in examination. Do not drop a sentence because a word looks misheard; copy the value as said.
+- Diagnosis: only what the doctor stated as the diagnosis or impression (e.g. "diagnosis hai…", "…lag raha hai"). If no diagnosis was stated, leave it empty: a symptom is not a diagnosis. Add "(provisional)" only if the doctor said so.
 - Medicines: one entry per medicine, fields used strictly as follows (leave a field "" if it was not said; never move a value into another field):
   name: the medicine only, without strength ("Paracetamol")
   strength: amount of drug per unit ("650 mg", "500 mg", "1%")
@@ -90,6 +97,7 @@ MODES = ("dictation", "conversation")
 
 
 def _messages(language: str, transcript: str, medicines: list[str], mode: str = "dictation") -> list[dict]:
+    # `transcript` may be numbered lines "original  =>  English" (see english_transcript).
     user = {"transcript": transcript}
     if medicines:
         user["known_medicine_names"] = medicines[:300]
@@ -225,17 +233,7 @@ def _norm_text(s: str) -> str:
 
 
 def _numbers_in(s: str) -> set[float]:
-    norm = _norm_text(s)
-    out: set[float] = set()
-    for m in re.findall(r"\d+(?:\.\d+)?", norm):
-        try:
-            out.add(float(m))
-        except ValueError:
-            pass
-    for w in norm.split():
-        if w in NUMBER_WORDS:
-            out.add(float(NUMBER_WORDS[w]))
-    return out
+    return numbers_in(s)
 
 
 def _find(needle: str, words: list[str], threshold: float) -> bool:
@@ -440,7 +438,50 @@ def run_translate(reporter: Reporter, body: dict) -> dict:
     }
 
 
-def run_report(reporter: Reporter, body: dict) -> dict:
+# Sentence -> English translations, kept between requests so live updates only
+# translate the sentences that are new. In memory only; never logged or saved.
+_EN_CACHE: "OrderedDict[str, str]" = OrderedDict()
+_EN_CACHE_MAX = 4000
+
+
+def english_sentences(translator, sentences: list[str]) -> list[str]:
+    """English for each sentence (unchanged if already English). Cached."""
+    out: list[str | None] = []
+    todo: dict[str, str] = {}
+    for i, sent in enumerate(sentences):
+        if not looks_hinglish(sent):
+            out.append(sent)
+        elif sent in _EN_CACHE:
+            _EN_CACHE.move_to_end(sent)
+            out.append(_EN_CACHE[sent])
+        else:
+            out.append(None)
+            todo[f"s{i}"] = sent
+    if todo:
+        try:
+            done = _rewrite(translator, TO_ENGLISH_PROMPT, todo)
+        except SuggestError:
+            done = {}
+        for key, sent in todo.items():
+            en = done.get(key)
+            # A translation that changes a number is not used (the original words are kept).
+            final = en if en and numbers_preserved(sent, en) else apply_glossary(sent)
+            if key in done:  # remember the outcome, so live updates don't ask again
+                _EN_CACHE[sent] = final
+                while len(_EN_CACHE) > _EN_CACHE_MAX:
+                    _EN_CACHE.popitem(last=False)
+            out[int(key[1:])] = final
+    return [o if o is not None else s for o, s in zip(out, sentences)]
+
+
+def english_transcript(sentences: list[str], english: list[str]) -> str:
+    lines = []
+    for i, (orig, en) in enumerate(zip(sentences, english), 1):
+        lines.append(f"{i}. {orig}" if en == orig else f"{i}. {orig}  =>  {en}")
+    return "\n".join(lines)
+
+
+def run_report(reporter: Reporter, body: dict, translator=None) -> dict:
     language = body.get("language")
     if language not in LANGUAGE_DESCRIPTIONS:
         raise ValueError("language must be en-IN, hi-IN or hinglish")
@@ -455,8 +496,18 @@ def run_report(reporter: Reporter, body: dict) -> dict:
     if mode not in MODES:
         raise ValueError("mode must be dictation or conversation")
     started = time.perf_counter()
-    raw = reporter.generate(language, transcript, medicines, mode)
-    report = make_english(reporter, sanitise(raw, transcript))
+    # 1. Hinglish/Hindi sentences -> English first: the report model reads English far more reliably.
+    sentences = split_sentences(transcript)
+    english = english_sentences(translator or reporter, sentences) if language != "en-IN" else sentences
+    prompt_text = english_transcript(sentences, english)
+    # 2. Draft the report; ground it against the original words and the English translation.
+    raw = reporter.generate(language, prompt_text, medicines, mode)
+    report = make_english(reporter, sanitise(raw, transcript + "\n" + "\n".join(english)))
+    # 3. Anything said that the report left out, or a value that looks misheard, is listed for the doctor.
+    report["unclear"].extend(coverage_notes(sentences, english, report))
+    for d in report["diagnosis"]:
+        if "source-not-found" not in d["flags"] and not diagnosis_stated(d.get("source", "")):
+            d["flags"].append("not-stated-as-diagnosis")
     return {
         "report": report,
         "model": reporter.describe().get("model"),

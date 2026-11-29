@@ -15,6 +15,7 @@ A web app (PWA) with two independent, reusable workspaces:
   - "Who's speaking": `dictation` (doctor only) or `conversation` (doctor + patient, no speaker labels; plan only from the doctor). Sent as `mode` to `/v1/report`.
   - Live drafts never overwrite the doctor's edits (`report.edited` stops automatic updates).
   - Reports are **always English** (`speech-server/report_language.py`: glossary, Hinglish detection + model rewrite, medicine-field repair). The **English | हिन्दी** switch makes a Hindi patient copy via `/v1/translate` (numbers must survive translation); stored in `report.hindi`.
+  - Report pipeline (`report.py` `run_report`): Hinglish sentences → English first (cached, `TRANSLATE_MODEL`), draft from original + English, then English clean-up, grounding, `coverage_notes` (said but missing, implausible temperatures) and the `not-stated-as-diagnosis` flag. Spelling variants from Whisper (haphte, dijie, bukhaar) are handled by `norm_word`.
   - The print copy (`ReportPrint`) is rendered by the editor, outside the responsive layout: printing narrows the page, which changes the layout.
 - Light/dark theme follows the system, with a toggle in the header.
 - Both editors are meant to be embedded later in **ClinicFlow**, the owner's clinic management system: `<HandwritingEditor/>` in `src/handwriting-module/`, `<VoiceToTextEditor/>` in `src/voice-module/`.

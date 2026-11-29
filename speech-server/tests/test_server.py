@@ -164,6 +164,7 @@ class ServerTest(unittest.TestCase):
         dx = {d["text"]: d["flags"] for d in r["diagnosis"]}
         self.assertEqual(dx["Allergic dermatitis"], [])
         self.assertEqual(dx["Psoriasis"], ["source-not-found"])  # never said
+        self.assertIn("Fever", " ".join(c["complaint"] for c in r["chief_complaints"]))
         meds = {m["name"]: m["flags"] for m in r["medicines"]}
         status, _, tr = self._json("/v1/translate", {"target": "hi", "items": {"a": "after food", "b": "10 days"}})
         self.assertEqual(status, 200, tr)
@@ -189,6 +190,46 @@ class ServerTest(unittest.TestCase):
 
 
 class TextTest(unittest.TestCase):
+    def test_users_consultation(self):
+        """The doctor's mock consultation: Hinglish follow-up, misheard temperature, dropped fever."""
+        from report import english_sentences, _EN_CACHE
+        from report_language import coverage_notes, split_sentences, looks_hinglish
+
+        t = ("Patient ka naam amit kumaar hai, male 34 years.\nUnko gale mein khaaraash hai.\nFever hai 01.01 degree.\n"
+             "Raat ko bukhaar zyaada tej ho jaata hai, gala laal hai.\nCitroen D davai tin din.\nTin baar leni hai khaane ke baad.\n"
+             "CBC test karvaie aur.\nEk haphte baad follow up dijie.")
+        sentences = split_sentences(t)
+        self.assertEqual(len(sentences), 8)
+        self.assertTrue(looks_hinglish("Ek haphte baad follow up dijie"))
+
+        class Translator:
+            calls = 0
+            def complete(self, messages):
+                import json
+                Translator.calls += 1
+                items = json.loads(messages[1]["content"])["items"]
+                fake = {"Ek haphte baad follow up dijie.": "Follow up after 1 week.", "Fever hai 01.01 degree.": "Fever of 101 degrees."}
+                return {"items": {k: fake.get(v, v) for k, v in items.items()}}
+
+        _EN_CACHE.clear()
+        en = english_sentences(Translator(), sentences)
+        self.assertEqual(en[7], "Follow up after 1 week.")  # number word "ek" -> 1 accepted
+        self.assertEqual(en[2], "Fever hai 01.01 degree.")  # translation changed the number -> not used
+        english_sentences(Translator(), sentences)
+        self.assertEqual(Translator.calls, 1)  # second time from the cache
+
+        report = {"patient": {"name": "Amit Kumar", "age": "34 years", "sex": "male"},
+                  "chief_complaints": [{"complaint": "sore throat", "duration": ""}], "history": "", "examination": "",
+                  "diagnosis": [], "medicines": [], "investigations": ["CBC"], "advice": [], "follow_up": "", "unclear": []}
+        notes = coverage_notes(sentences, en, report)
+        self.assertTrue(any("Not in the report" in n and "Fever hai" in n for n in notes))
+        self.assertTrue(any("01.01" in n and "temperature" in n for n in notes))
+        self.assertTrue(any("bukhaar" in n for n in notes))
+        report["chief_complaints"].append({"complaint": "Fever", "duration": ""})
+        report["examination"] = "Temperature 101 F, throat red"
+        notes = coverage_notes(sentences, en, report)
+        self.assertFalse(any("bukhaar" in n for n in notes))
+
     def test_report_language_helpers(self):
         from report_language import apply_glossary, looks_hinglish, repair_medicine
 
