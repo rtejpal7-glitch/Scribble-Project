@@ -11,9 +11,22 @@ export type ConsultationMode = 'dictation' | 'conversation';
 
 export type ReportFlag = 'name-not-in-transcript' | 'source-not-found' | 'number-not-in-transcript' | 'not-stated-as-diagnosis';
 
+/** ICD-11 code the doctor confirmed for a diagnosis. */
+export interface IcdCode {
+  code: string;
+  title: string;
+  uri?: string;
+}
+
+export interface IcdResult extends IcdCode {
+  score?: number;
+}
+
 export interface ReportDiagnosis {
   id: string;
   text: string;
+  /** Confirmed by the doctor (never set automatically). */
+  icd?: IcdCode;
   /** Transcript words this came from (as quoted by the model). */
   source: string;
   flags: ReportFlag[];
@@ -31,6 +44,8 @@ export interface ReportMedicine {
   instructions: string;
   source: string;
   flags: ReportFlag[];
+  /** Added from the doctor's "usual" prescription rather than from the dictation. */
+  origin?: 'favourite';
 }
 
 export interface ReportPatient {

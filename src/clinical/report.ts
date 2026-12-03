@@ -69,7 +69,11 @@ export function reportFromServer(
     complaints: draft.chief_complaints.map((c) => (c.duration ? `${c.complaint} (${c.duration})` : c.complaint)).join('\n'),
     history: draft.history,
     examination: draft.examination,
-    diagnosis: draft.diagnosis.map((d) => ({ id: createId('d_'), text: d.text, source: d.source, flags: d.flags })),
+    // Codes the doctor already confirmed stay with the same diagnosis in the new draft.
+    diagnosis: draft.diagnosis.map((d) => {
+      const same = previous?.diagnosis.find((p) => p.icd && p.text.trim().toLowerCase() === d.text.trim().toLowerCase());
+      return { id: createId('d_'), text: d.text, source: d.source, flags: d.flags, ...(same?.icd ? { icd: same.icd } : {}) };
+    }),
     medicines: draft.medicines.map((m) => ({ ...m, id: createId('m_') })),
     investigations: draft.investigations.join('\n'),
     advice: draft.advice.join('\n'),
@@ -131,7 +135,7 @@ export function reportToText(r: ClinicalReport, clinic?: ClinicProfile): string 
   section('Chief complaints', r.complaints);
   section('History', r.history);
   section('Examination', r.examination);
-  section('Diagnosis', r.diagnosis.map((d) => d.text));
+  section('Diagnosis', r.diagnosis.map((d) => (d.icd ? `${d.text} (ICD-11 ${d.icd.code})` : d.text)));
   if (r.medicines.some((m) => m.name.trim())) {
     out.push('', 'RX');
     r.medicines.filter((m) => m.name.trim()).forEach((m, i) => out.push(`${i + 1}. ${medicineLine(m)}`));

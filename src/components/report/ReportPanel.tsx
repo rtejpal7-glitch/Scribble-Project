@@ -15,6 +15,9 @@ import { formatDuration } from '../voice/MicrophoneControls';
 import { printReport } from './ReportPrint';
 import { createId } from '../../utils/id';
 import { englishContentHash, HI, hindiOr, reportTextItems, sexInHindi } from '../../clinical/reportHindi';
+import { IcdCodePicker, type IcdSearch } from './IcdCodePicker';
+import { favouriteStore, mergeLines, missingMedicines, toReportMedicines, useFavourites } from '../../clinical/favourites';
+import { StarIcon } from '../clinical/FavouritesDialog';
 
 export interface ReportPanelProps {
   doc: VoiceDocument;
@@ -27,6 +30,8 @@ export interface ReportPanelProps {
   /** Shown on narrow screens where the report replaces the transcript. */
   onBack?(): void;
   onCopy(text: string): Promise<boolean>;
+  /** ICD-11 search on the speech server (null when no server is set up). */
+  icdSearch: IcdSearch | null;
   /** Language shown (and printed): kept by the editor so it survives layout changes. */
   lang: 'en' | 'hi';
   onLangChange(lang: 'en' | 'hi'): void;
@@ -131,6 +136,9 @@ export function ReportPanel(props: ReportPanelProps) {
   const matcher = useMedicineMatcher();
   const [copied, setCopied] = useState(false);
   const [openInstr, setOpenInstr] = useState<Set<string>>(new Set());
+  useFavourites(); // re-render when usuals change
+  const [favNote, setFavNote] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState(0);
   const { lang } = props;
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
@@ -213,6 +221,37 @@ export function ReportPanel(props: ReportPanelProps) {
     });
   const setDx = (id: string, patch: Partial<ReportDiagnosis>) =>
     set({ diagnosis: report!.diagnosis.map((d) => (d.id === id ? { ...d, ...patch, flags: patch.text !== undefined ? [] : d.flags } : d)) });
+
+  // "My usual": the doctor's own saved prescription for this diagnosis.
+  const mainDx = report?.diagnosis.find((d) => d.text.trim()) ?? null;
+  const usual = report ? (report.diagnosis.filter((d) => d.text.trim()).map((d) => favouriteStore.find(d)).find(Boolean) ?? null) : null;
+  const usualMissing = usual && report ? missingMedicines(usual, report) : [];
+  const flashNote = (text: string) => {
+    setFavNote(text);
+    setTimeout(() => setFavNote(null), 2600);
+  };
+  const saveUsual = async () => {
+    if (!report || !mainDx) return;
+    if (usual) {
+      const ok = await props.confirm({
+        title: 'Update your usual?',
+        message: `Your usual for "${usual.label}" will be replaced with this prescription.`,
+        confirmLabel: 'Update',
+      });
+      if (!ok) return;
+    }
+    const fav = favouriteStore.saveFrom(report, mainDx);
+    flashNote(`Saved as your usual for ${fav.label}`);
+  };
+  const addUsual = (items: typeof usualMissing, all: boolean) => {
+    if (!report || !usual) return;
+    set({
+      medicines: [...report.medicines.filter((m) => m.name.trim() || m.dose || m.frequency), ...toReportMedicines(items)],
+      ...(all ? { investigations: mergeLines(report.investigations, usual.investigations), advice: mergeLines(report.advice, usual.advice) } : {}),
+    });
+    favouriteStore.markUsed(usual.id);
+    setCelebrate((c) => c + 1);
+  };
 
   const regenerate = async () => {
     if (report?.edited) {
@@ -513,6 +552,13 @@ export function ReportPanel(props: ReportPanelProps) {
               </button>
             </div>
             <ItemNotes source={d.source} flags={d.flags.map((f) => FLAG_TEXT[f])} />
+            {/* Confirming a code doesn't change what was said, so live updates continue. */}
+            <IcdCodePicker
+              text={d.text}
+              value={d.icd}
+              search={props.icdSearch}
+              onChange={(icd) => props.onChange({ ...report, diagnosis: report.diagnosis.map((x) => (x.id === d.id ? { ...x, icd } : x)) })}
+            />
           </div>
         ))}
       </SheetSection>
@@ -523,10 +569,51 @@ export function ReportPanel(props: ReportPanelProps) {
             ℞
           </span>
           <div className="flex-1" />
+          {mainDx && report.medicines.some((m) => m.name.trim()) && (
+            <button type="button" className={`${ADD_BTN} text-amber-700 hover:bg-amber-50`} onClick={() => void saveUsual()} data-testid="save-usual" title={`Offer this prescription next time for ${mainDx.text}`}>
+              <StarIcon size={14} filled={!!usual} /> {usual ? 'Update my usual' : 'Save as my usual'}
+            </button>
+          )}
           <button type="button" className={ADD_BTN} onClick={() => set({ medicines: [...report.medicines, emptyMedicine()] })} data-testid="add-medicine">
             <PlusIcon size={14} /> Add medicine
           </button>
         </div>
+        {favNote && (
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 text-[12.5px] font-semibold text-amber-900" role="status">
+            <StarIcon size={13} filled /> {favNote}
+          </p>
+        )}
+        {usual && usualMissing.length > 0 && (
+          <div className="usual-card relative mt-3 overflow-hidden rounded-2xl px-4 py-3" data-testid="usual-card">
+            {celebrate > 0 && <span key={celebrate} className="sparkle-burst" aria-hidden="true" />}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-amber-500">
+                <StarIcon size={16} filled />
+              </span>
+              <span className="text-[13.5px] font-bold text-slate-900">Your usual for {usual.label}</span>
+              {usual.icd && <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[11px] font-bold text-emerald-800">ICD-11 {usual.icd.code}</span>}
+              <div className="flex-1" />
+              <button type="button" className="btn-primary h-8 rounded-full px-3.5 text-[12.5px]" onClick={() => addUsual(usualMissing, true)} data-testid="usual-add-all">
+                Add all
+              </button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {usualMissing.map((m) => (
+                <button
+                  key={m.name}
+                  type="button"
+                  onClick={() => addUsual([m], false)}
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[12.5px] text-slate-700 shadow-[0_1px_2px_rgb(0_0_0/0.06)] ring-1 ring-amber-200 transition ring-inset hover:ring-amber-400 active:scale-[0.97]"
+                  title="Add this medicine"
+                >
+                  <PlusIcon size={12} />
+                  <b className="font-semibold text-slate-900">{[m.name, m.strength].filter(Boolean).join(' ')}</b>
+                  <span className="text-slate-500">{[m.frequency, m.duration].filter(Boolean).join(', ')}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {report.medicines.length === 0 && <p className="mt-2 px-1.5 text-[14px] text-slate-300">No medicines yet</p>}
         <ol>
           {report.medicines.map((m, i) => {
@@ -569,6 +656,7 @@ export function ReportPanel(props: ReportPanelProps) {
                   <ItemNotes
                     source={m.source}
                     flags={m.flags.map((f) => FLAG_TEXT[f])}
+                    fromUsual={m.origin === 'favourite'}
                     extra={
                       dict.issues.length > 0 ? (
                         <Flag>
@@ -632,9 +720,17 @@ export function ReportPanel(props: ReportPanelProps) {
       {bar}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-6" data-testid="report">
         {notices}
-        <article className="relative mx-auto max-w-[780px] rounded-[6px] bg-sheet px-5 py-6 shadow-[var(--shadow-sheet)] sm:px-10 sm:py-9">
+        <article className="relative mx-auto max-w-[780px] rounded-[14px] bg-sheet px-5 py-6 shadow-[var(--shadow-sheet)] sm:px-10 sm:py-9">
           {report && !report.reviewed && (
-            <span className="absolute top-3 right-4 rounded border border-amber-500/60 px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-amber-700">Draft</span>
+            <span className="absolute -top-3 right-8 rotate-[-4deg] rounded-md border-2 border-dashed border-amber-400 bg-sheet px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600">DRAFT</span>
+          )}
+          {report?.reviewed && (
+            <span className="stamp pointer-events-none absolute -top-5 right-8 z-10 bg-sheet/80 px-2.5 py-1 text-center text-emerald-600" data-testid="reviewed-stamp">
+              <span className="block text-[15px] leading-none font-black tracking-[0.12em]">REVIEWED</span>
+              <span className="block text-[10px] font-bold tracking-wide">
+                ✓ {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+              </span>
+            </span>
           )}
           <Letterhead clinic={clinic} />
           {report ? (lang === 'hi' && report.hindi ? <HindiBody report={report} onItem={setHindiItem} /> : lang === 'hi' ? <div className="py-10 text-center text-[14px] text-slate-500">{translating ? 'Translating…' : 'No Hindi copy yet.'}</div> : body) : emptyBody}
@@ -648,10 +744,15 @@ export function ReportPanel(props: ReportPanelProps) {
   );
 }
 
-function ItemNotes({ source, flags, extra }: { source: string; flags: string[]; extra?: ReactNode }) {
-  if (!source && !flags.length && !extra) return null;
+function ItemNotes({ source, flags, extra, fromUsual }: { source: string; flags: string[]; extra?: ReactNode; fromUsual?: boolean }) {
+  if (!source && !flags.length && !extra && !fromUsual) return null;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1.5 text-[12px]">
+      {fromUsual && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11.5px] font-semibold text-amber-900">
+          <StarIcon size={11} filled /> From your usual
+        </span>
+      )}
       {flags.map((f) => (
         <Flag key={f}>
           <AlertIcon size={12} /> {f}

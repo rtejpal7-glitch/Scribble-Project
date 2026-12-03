@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type WorkspaceId = 'voice' | 'handwriting';
 
@@ -33,22 +33,42 @@ const TABS: Array<{ id: WorkspaceId; label: string; icon: ReactNode }> = [
   },
 ];
 
-/** Segmented control switching between the two input workspaces. */
+/** Segmented control with a sliding pill, switching between the two input workspaces. */
 export function WorkspaceTabs({ active, onChange, badges }: Props) {
+  const refs = useRef<Partial<Record<WorkspaceId, HTMLButtonElement | null>>>({});
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = refs.current[active];
+      if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    document.fonts?.ready.then(measure).catch(() => {});
+    return () => window.removeEventListener('resize', measure);
+  }, [active]);
   return (
-    <div role="tablist" aria-label="Input workspace" className="inline-flex h-14 items-stretch gap-1">
+    <div role="tablist" aria-label="Input workspace" className="relative my-2.5 inline-flex rounded-full bg-slate-100 p-1">
+      {pill && (
+        <span
+          className="absolute top-1 bottom-1 rounded-full bg-white shadow-[0_2px_8px_-2px_rgb(30_20_90/0.18)] transition-[left,width] duration-300 ease-[cubic-bezier(0.3,1.3,0.5,1)] motion-reduce:transition-none"
+          style={{ left: pill.left, width: pill.width }}
+          aria-hidden="true"
+        />
+      )}
       {TABS.map((t) => {
         const selected = t.id === active;
         return (
           <button
             key={t.id}
+            ref={(el) => (refs.current[t.id] = el)}
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={selected}
             aria-controls={`panel-${t.id}`}
             onClick={() => onChange(t.id)}
-            className={`relative inline-flex items-center gap-2 px-3 text-[14px] font-semibold whitespace-nowrap transition-colors after:absolute after:inset-x-2 after:bottom-0 after:h-[2.5px] after:rounded-full after:transition-colors sm:px-3.5 ${
-              selected ? 'text-slate-900 after:bg-blue-600' : 'text-slate-500 after:bg-transparent hover:text-slate-800'
+            className={`relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[14px] font-semibold whitespace-nowrap transition-colors sm:px-4 ${
+              selected ? 'text-blue-700' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
             {t.icon}

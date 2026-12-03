@@ -87,3 +87,26 @@ describe('report language', () => {
     expect(m.closest('Paracetamol')).toEqual([]);
   });
 });
+
+describe('ICD-11 codes and usuals', () => {
+  it('keeps a confirmed code when a new draft has the same diagnosis', () => {
+    const first = reportFromServer({ ...draft, diagnosis: [{ text: 'Acute URTI', source: 'x', flags: [] }] }, { model: 'm', transcriptHash: 'a' });
+    first.diagnosis[0].icd = { code: 'CA07', title: 'Acute upper respiratory infections' };
+    const next = reportFromServer({ ...draft, diagnosis: [{ text: 'acute urti', source: 'x', flags: [] }] }, { model: 'm', transcriptHash: 'b' }, first);
+    expect(next.diagnosis[0].icd?.code).toBe('CA07');
+  });
+
+  it('saves and finds a usual by code or by wording', async () => {
+    const { favouriteStore, missingMedicines, toReportMedicines, mergeLines } = await import('../src/clinical/favourites');
+    const r = reportFromServer(draft, { model: 'm', transcriptHash: 'h' });
+    const fav = favouriteStore.saveFrom(r, { text: 'Acute URTI', icd: { code: 'CA07', title: 't' } });
+    expect(favouriteStore.find({ text: 'something else', icd: { code: 'CA07', title: 't' } })?.id).toBe(fav.id);
+    expect(favouriteStore.find({ text: 'acute urti' })?.id).toBe(fav.id);
+    expect(missingMedicines(fav, r)).toEqual([]);
+    expect(missingMedicines(fav, { ...r, medicines: [] }).map((m) => m.name)).toEqual(['Cetirizine']);
+    expect(toReportMedicines(fav.medicines)[0].origin).toBe('favourite');
+    expect(mergeLines('Rest', ['rest', 'Drink water'])).toBe('Rest\nDrink water');
+    favouriteStore.remove(fav.id);
+    expect(favouriteStore.find({ text: 'acute urti' })).toBeUndefined();
+  });
+});

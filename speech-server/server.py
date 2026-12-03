@@ -37,6 +37,7 @@ import numpy as np
 
 from config import MODES, Settings, load_settings
 from engines import Engine, EngineBusy, EngineError, load_engine
+from icd import IcdError, load_icd
 from report import Reporter, load_reporter, run_report, run_translate
 from suggest import SuggestError, Suggester, load_suggester, run_suggest
 
@@ -73,7 +74,7 @@ def decode_wav(data: bytes) -> tuple[np.ndarray, float]:
 
 
 def make_handler(
-    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None
+    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None, icd=None
 ):
     max_body = settings.max_audio_seconds * TARGET_RATE * 2 * 2 + 4096  # generous (allows 32-bit / stereo)
 
@@ -143,13 +144,31 @@ def make_handler(
             path = urlparse(self.path).path
             if path == "/":
                 return self._send_json(200, {"service": "inkflow-speech", "health": "/v1/health"}, started)
-            if path != "/v1/health":
+            if path not in ("/v1/health", "/v1/icd/search"):
                 return self._error(404, "not_found", "Unknown endpoint.", started)
             if not self._authorized():
                 return self._error(401, "unauthorized", "Missing or wrong access token.", started)
+            if path == "/v1/icd/search":
+                return self._icd_search(started)
             suggest = suggester.describe() if suggester else {"enabled": False, "backend": "off"}
             report = reporter.describe() if reporter else {"enabled": False, "backend": "off"}
-            return self._send_json(200, {"ok": True, **engine.describe(), "suggest": suggest, "report": report}, started)
+            icd_info = icd.describe() if icd else {"enabled": False}
+            return self._send_json(200, {"ok": True, **engine.describe(), "suggest": suggest, "report": report, "icd": icd_info}, started)
+
+        def _icd_search(self, started: float) -> None:
+            # The query (a diagnosis phrase) is never logged.
+            q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0]
+            if icd is None or not icd.describe().get("enabled"):
+                return self._error(
+                    503, "icd_not_configured",
+                    "ICD-11 coding is not set up. Add ICD_CLIENT_ID and ICD_CLIENT_SECRET to speech-server/.env (free from icd.who.int/icdapi).",
+                    started,
+                )
+            try:
+                results = icd.search(q)
+            except IcdError as e:
+                return self._error(503, "icd_unavailable", str(e), started)
+            return self._send_json(200, {"results": results, "release": icd.describe().get("release")}, started)
 
         def _report(self, started: float) -> None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -262,9 +281,9 @@ def make_handler(
 
 
 def build_server(
-    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None
+    settings: Settings, engine: Engine, suggester: Suggester | None = None, reporter: Reporter | None = None, translator=None, icd=None
 ) -> ThreadingHTTPServer:
-    httpd = ThreadingHTTPServer((settings.host, settings.port), make_handler(settings, engine, suggester, reporter, translator))
+    httpd = ThreadingHTTPServer((settings.host, settings.port), make_handler(settings, engine, suggester, reporter, translator, icd))
     httpd.daemon_threads = True
     if settings.ssl_certfile and settings.ssl_keyfile:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -301,7 +320,8 @@ def main(argv: list[str] | None = None) -> int:
     translator = None
     if reporter is not None and settings.translate_model and settings.translate_model != settings.report_model:
         translator = load_reporter(settings.report_backend, settings.report_url, settings.translate_model, settings.suggest_api_key)
-    httpd = build_server(settings, engine, suggester, reporter, translator)
+    icd = load_icd(settings.icd_api_url, settings.icd_client_id, settings.icd_client_secret, settings.icd_release)
+    httpd = build_server(settings, engine, suggester, reporter, translator, icd)
     scheme = "https" if settings.ssl_certfile else "http"
     log.info("InkFlow speech server on %s://%s:%d (engine: %s)", scheme, settings.host, settings.port, engine.name)
     for mode, cfg in settings.modes.items():
@@ -309,6 +329,8 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Allowed origins: %s", ", ".join(settings.allowed_origins) or "(none)")
     log.info("Sentence check: %s", f"{suggester.name} ({suggester.describe().get('model')})" if suggester else "off")
     log.info("Reports: %s", f"{reporter.name} ({reporter.describe().get('model')})" if reporter else "off")
+    icd_info = icd.describe()
+    log.info("ICD-11 codes: %s", (icd_info.get("source") or "on") if icd_info.get("enabled") else "off (add ICD_CLIENT_ID / ICD_CLIENT_SECRET to .env)")
     if reporter is not None:
         log.info("Report translation (Hinglish -> English): %s", translator.describe().get("model") if translator else reporter.describe().get("model"))
     try:

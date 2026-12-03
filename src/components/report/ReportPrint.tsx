@@ -104,7 +104,10 @@ export function ReportPrint({ report, clinic, lang = 'en' }: { report: ClinicalR
       <Block title={L.complaints} items={trLines('complaints', report.complaints)} asList />
       <Block title={L.history} items={lines(tr('history', report.history.trim()))} />
       <Block title={L.examination} items={lines(tr('examination', report.examination.trim()))} />
-      <Block title={L.diagnosis} items={report.diagnosis.filter((d) => d.text.trim()).map((d) => tr(`diagnosis.${d.id}`, d.text.trim()))} />
+      <Block
+        title={L.diagnosis}
+        items={report.diagnosis.filter((d) => d.text.trim()).map((d) => tr(`diagnosis.${d.id}`, d.text.trim()) + (d.icd ? `  (ICD-11 ${d.icd.code})` : ''))}
+      />
 
       {meds.length > 0 && (
         <div className="rp-block">

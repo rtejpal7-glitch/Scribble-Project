@@ -22,8 +22,8 @@
  * remapped so every component picks the palette up.
  * ------------------------------------------------------------------------- */
 @theme {
-  --color-canvas: #e9edf4;
-  --color-panel: #f6f7fa;
+  --color-canvas: #edeef8;
+  --color-panel: #f8f8fd;
   --color-chrome: #ffffff;
   --color-sheet: #fffffd;
   --color-sheet-rule: #d7dce8;
@@ -40,17 +40,17 @@
   --color-slate-900: #172036;
   --color-slate-950: #0e1424;
 
-  --color-blue-50: #eff3fb;
-  --color-blue-100: #dce4f5;
-  --color-blue-200: #bccbeb;
-  --color-blue-300: #8fa6da;
-  --color-blue-400: #5f7ec4;
-  --color-blue-500: #3f61af;
-  --color-blue-600: #2b4c9b;
-  --color-blue-700: #243f82;
-  --color-blue-800: #1f356b;
-  --color-blue-900: #1b2d58;
-  --color-blue-950: #121d3a;
+  --color-blue-50: #f2f0ff;
+  --color-blue-100: #e5e1ff;
+  --color-blue-200: #cbc4ff;
+  --color-blue-300: #a99eff;
+  --color-blue-400: #8574ff;
+  --color-blue-500: #6c58fa;
+  --color-blue-600: #5b44ee;
+  --color-blue-700: #4a35cf;
+  --color-blue-800: #3d2ca8;
+  --color-blue-900: #2e2380;
+  --color-blue-950: #1d1652;
 
   --color-amber-50: #fef7e6;
   --color-amber-100: #fcebc0;
@@ -77,8 +77,11 @@
   --font-serif: 'Lora', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
 
   --shadow-sheet: 0 1px 2px rgb(23 32 54 / 0.06), 0 10px 30px -8px rgb(23 32 54 / 0.14);
-  --shadow-orb: 0 10px 28px -6px rgb(43 76 155 / 0.45);
-  --shadow-orb-live: 0 10px 30px -6px rgb(214 69 61 / 0.5);
+  --shadow-orb: 0 14px 34px -8px rgb(91 68 238 / 0.55);
+  --shadow-orb-live: 0 14px 36px -8px rgb(255 77 109 / 0.6);
+  --color-aqua: #1fc8e3;
+  --gradient-brand: linear-gradient(135deg, #6c58fa 0%, #4f7cff 55%, #1fc8e3 100%);
+  --gradient-live: linear-gradient(135deg, #ff4d6d 0%, #ff7a45 100%);
 }
 
 @layer base {
@@ -112,10 +115,11 @@
   .btn-primary,
   .btn-secondary,
   .btn-danger {
-    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13.5px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-[13.5px] font-semibold transition-[background-color,transform,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 active:scale-[0.97];
   }
   .btn-primary {
-    @apply bg-blue-600 text-white shadow-[0_1px_0_rgb(0_0_0/0.08)] hover:bg-blue-700 disabled:opacity-50;
+    @apply text-white shadow-[0_6px_16px_-6px_rgb(91_68_238/0.6)] hover:shadow-[0_8px_20px_-6px_rgb(91_68_238/0.7)] disabled:opacity-50;
+    background-image: var(--gradient-brand);
   }
   .btn-secondary {
     @apply bg-white text-slate-700 ring-1 ring-slate-300 ring-inset hover:bg-slate-50;
@@ -161,10 +165,10 @@
  * ------------------------------------------------------------------------- */
 html.dark {
   color-scheme: dark;
-  --color-canvas: #0c111d;
-  --color-panel: #111827;
-  --color-chrome: #0f1626;
-  --color-sheet: #172033;
+  --color-canvas: #0b0d1a;
+  --color-panel: #10132a;
+  --color-chrome: #0e1124;
+  --color-sheet: #171a35;
   --color-sheet-rule: #2c3753;
   --color-white: #151d2f;
   --color-slate-50: #121a2b;
@@ -178,17 +182,17 @@ html.dark {
   --color-slate-800: #d7ddeb;
   --color-slate-900: #e8ecf5;
   --color-slate-950: #f3f5fa;
-  --color-blue-50: #16203d;
-  --color-blue-100: #1c2a52;
-  --color-blue-200: #26376c;
-  --color-blue-300: #33498c;
-  --color-blue-400: #4a66b3;
-  --color-blue-500: #6582d2;
-  --color-blue-600: #88a3ea;
-  --color-blue-700: #abbff3;
-  --color-blue-800: #cbd8f8;
-  --color-blue-900: #e2e9fc;
-  --color-blue-950: #f1f4fd;
+  --color-blue-50: #1b1742;
+  --color-blue-100: #231d58;
+  --color-blue-200: #2e2674;
+  --color-blue-300: #3d3296;
+  --color-blue-400: #5646c9;
+  --color-blue-500: #7463f2;
+  --color-blue-600: #9084ff;
+  --color-blue-700: #b1a8ff;
+  --color-blue-800: #cec9ff;
+  --color-blue-900: #e6e3ff;
+  --color-blue-950: #f4f3ff;
   --color-amber-50: #2a210f;
   --color-amber-100: #403114;
   --color-amber-200: #5c4517;
@@ -201,7 +205,8 @@ html.dark {
   --color-amber-900: #fcefcf;
   --color-amber-950: #fef8e9;
   --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.5);
-  --shadow-orb: 0 10px 28px -6px rgb(101 130 210 / 0.45);
+  --shadow-orb: 0 0 0 1px rgb(144 132 255 / 0.25), 0 14px 40px -6px rgb(116 99 242 / 0.7);
+  --shadow-orb-live: 0 0 0 1px rgb(255 120 140 / 0.3), 0 14px 40px -6px rgb(255 77 109 / 0.7);
   --color-emerald-50: oklch(26.2% 0.051 172.552);
   --color-emerald-100: oklch(37.8% 0.077 168.94);
   --color-emerald-200: oklch(43.2% 0.095 166.913);
@@ -407,4 +412,106 @@ html.dark {
 }
 .sheet-field::placeholder {
   color: var(--color-slate-300);
+}
+
+/* ------------------------------ fun bits -------------------------------- */
+.brand-gradient {
+  background-image: var(--gradient-brand);
+}
+.live-gradient {
+  background-image: var(--gradient-live);
+}
+.brand-text {
+  background-image: var(--gradient-brand);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+.orb-breathe {
+  animation: orb-breathe 3.2s ease-in-out infinite;
+}
+/* "Reviewed" rubber stamp landing on the prescription. */
+@keyframes stamp-in {
+  0% {
+    opacity: 0;
+    transform: rotate(-12deg) scale(1.8);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-12deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-12deg) scale(1);
+  }
+}
+.stamp {
+  transform: rotate(-12deg);
+  animation: stamp-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  border: 2.5px solid currentColor;
+  border-radius: 8px;
+  mix-blend-mode: multiply;
+}
+html.dark .stamp {
+  mix-blend-mode: normal;
+}
+/* "Your usual" card + sparkle burst when added. */
+.usual-card {
+  background: linear-gradient(120deg, var(--color-amber-50), color-mix(in srgb, var(--color-blue-50) 70%, var(--color-amber-50)));
+  box-shadow: inset 0 0 0 1px var(--color-amber-200);
+}
+@keyframes sparkle {
+  0% {
+    opacity: 1;
+    transform: scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+.sparkle-burst {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 30%, var(--color-amber-400) 0 3px, transparent 4px),
+    radial-gradient(circle at 75% 25%, #ff7a9c 0 3px, transparent 4px),
+    radial-gradient(circle at 60% 75%, var(--color-blue-400) 0 3px, transparent 4px),
+    radial-gradient(circle at 30% 80%, var(--color-aqua) 0 2.5px, transparent 3.5px),
+    radial-gradient(circle at 88% 60%, var(--color-amber-300) 0 2.5px, transparent 3.5px);
+  animation: sparkle 0.8s ease-out forwards;
+}
+@keyframes pop-in {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.suggestion-star {
+  animation: pop-in 0.35s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orb-breathe,
+  .stamp,
+  .sparkle-burst,
+  .suggestion-star {
+    animation: none !important;
+  }
 }

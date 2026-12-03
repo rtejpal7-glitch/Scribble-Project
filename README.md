@@ -449,6 +449,18 @@ ollama pull qwen2.5:7b-instruct
 - The model can still put something in the wrong section or misread a dose that *was* said. The checks catch invented items, not every misreading.
 - The doctor must review every report. This feature organises dictation; it does not diagnose or prescribe.
 
+### 10.13 ICD-11 codes and "my usual" prescriptions
+
+**ICD-11 codes (Stage 1).** Under each diagnosis on the report, the app suggests ICD-11 codes for the diagnosis wording (top 3), and the doctor confirms one with a tap. Codes are never set automatically. Tap **Search…** to look for a different code. Confirmed codes are kept when a live draft refreshes the report, print next to the diagnosis, and don't stop live updates (they don't change what was said).
+- Setup: register free at icd.who.int/icdapi, then put `ICD_CLIENT_ID` and `ICD_CLIENT_SECRET` in `speech-server/.env` and restart the server (log: `ICD-11 codes: who-cloud`).
+- Only the diagnosis phrase is sent to WHO.
+- Alternatively, install WHO's ICD-API locally and set `ICD_API_URL`; then nothing leaves the clinic.
+
+**My usuals (Stage 3).**
+- **Save:** on a reviewed prescription, tap **★ Save as my usual** in the ℞ header. The medicines, investigations and advice are saved for that diagnosis.
+- **Use:** next time the report has the same diagnosis (same ICD-11 code, or the same wording), a **Your usual for …** card offers the missing medicines. Use **Add all** or tap single medicines. Added items are marked *From your usual*, and adding counts as an edit, so live updates stop.
+- **Manage:** **★ My usuals** in the header lists, and deletes, saved usuals. They are stored on this device and are the doctor's own choices, not recommendations.
+
 ## 11. Medicine dictionary (voice and handwriting)
 
 The **Medicines** button in the top bar opens a shared dictionary.

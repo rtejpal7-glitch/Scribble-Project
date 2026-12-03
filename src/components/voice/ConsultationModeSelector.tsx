@@ -52,13 +52,13 @@ export function ConsultationModeSelector({ value, onChange, disabled }: Props) {
               disabled={disabled}
               onClick={() => onChange(o.id)}
               data-testid={`mode-${o.id}`}
-              className={`flex flex-col items-start gap-1.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-semibold transition-colors disabled:opacity-50 ${
+              className={`flex flex-col items-start gap-1.5 rounded-2xl px-3 py-2.5 text-left text-[13px] font-semibold transition-[background-color,box-shadow,transform] active:scale-[0.97] disabled:opacity-50 ${
                 selected
-                  ? 'bg-blue-50 text-blue-800 ring-[1.5px] ring-blue-500 ring-inset'
-                  : 'bg-white text-slate-600 ring-1 ring-slate-200 ring-inset hover:text-slate-900 hover:ring-slate-300'
+                  ? 'bg-white text-blue-800 shadow-[0_6px_18px_-8px_rgb(91_68_238/0.55)] ring-2 ring-blue-500 ring-inset'
+                  : 'bg-white/70 text-slate-600 ring-1 ring-slate-200 ring-inset hover:bg-white hover:text-slate-900'
               }`}
             >
-              <span className={selected ? 'text-blue-600' : 'text-slate-400'}>{o.icon}</span>
+              <span className={`flex h-8 w-8 items-center justify-center rounded-full ${selected ? 'brand-gradient text-white' : 'bg-slate-100 text-slate-400'}`}>{o.icon}</span>
               {o.label}
             </button>
           );

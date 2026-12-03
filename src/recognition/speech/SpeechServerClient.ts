@@ -7,6 +7,7 @@ export interface ServerHealth {
   modes: Record<string, { model: string; language: string; loaded: boolean; loading: boolean; error: string | null }>;
   suggest?: { enabled: boolean; backend: string; model?: string };
   report?: { enabled: boolean; backend: string; model?: string };
+  icd?: { enabled: boolean; source?: string; release?: string | null };
 }
 
 export interface SentenceSuggestion {
@@ -48,7 +49,7 @@ function isLoopback(url: string): boolean {
   }
 }
 
-import type { ConsultationMode, ServerReport } from '../../types/report';
+import type { ConsultationMode, IcdResult, ServerReport } from '../../types/report';
 
 /** HTTP client for speech-server/server.py. The token is entered by the user and stays in this browser. */
 export class SpeechServerClient {
@@ -162,6 +163,19 @@ export class SpeechServerClient {
       );
     }
     return (await res.json()) as { report: ServerReport; model: string | null; llm_ms: number };
+  }
+
+  /** ICD-11 codes for a diagnosis phrase (only the phrase is sent). */
+  async icdSearch(q: string, signal?: AbortSignal): Promise<IcdResult[]> {
+    const res = await this.request(`/v1/icd/search?${new URLSearchParams({ q })}`, { method: 'GET' }, signal, 20_000);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      if (res.status === 401) throw new SpeechError('auth', 'The speech server rejected the access token.');
+      if (res.status === 404 || body?.error?.code === 'icd_not_configured')
+        throw new SpeechError('not-configured', body?.error?.message ?? 'Update the speech server (git pull) to use ICD-11 codes.');
+      throw new SpeechError('server', body?.error?.message ?? `ICD-11 search failed (HTTP ${res.status}).`);
+    }
+    return ((await res.json()) as { results: IcdResult[] }).results;
   }
 
   /** Translates report text items (English) into Hindi on the server's local language model. */

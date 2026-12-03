@@ -283,8 +283,19 @@ function VoiceInner(props: VoiceToTextEditorProps) {
               ? { stage: 'waiting', detail: report ? 'Updates after the next pause' : reportGen.enoughSpeech ? 'Starting…' : 'Starts after a few sentences' }
               : { stage: report ? 'stale' : 'off', detail: 'Live report is off. Use Create report' };
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const controls = (
     <div className={`space-y-5 ${wide ? 'p-5' : 'p-4'}`}>
+      {wide && (
+        <div>
+          <div className="text-[20px] leading-tight font-bold tracking-[-0.02em] text-slate-900">
+            {greeting}
+            {clinic.doctorName ? `, ${clinic.doctorName}` : ''} <span aria-hidden="true">👋</span>
+          </div>
+          <div className="mt-0.5 text-[13px] text-slate-500">Tap the mic and talk. The prescription writes itself.</div>
+        </div>
+      )}
       <ConsultationModeSelector value={settings.consultationMode} onChange={(consultationMode) => updateSettings({ consultationMode })} />
       <LanguageSelector
         value={doc.language}
@@ -510,6 +521,11 @@ function VoiceInner(props: VoiceToTextEditorProps) {
       onCopy={copyToClipboard}
       lang={reportLang}
       onLangChange={setReportLang}
+      icdSearch={
+        settings.serverUrl.trim() && settings.serverToken.trim()
+          ? (q, signal) => new SpeechServerClient(settings.serverUrl, settings.serverToken).icdSearch(q, signal)
+          : null
+      }
       translate={
         settings.serverUrl.trim() && settings.serverToken.trim()
           ? (items, signal) => new SpeechServerClient(settings.serverUrl, settings.serverToken).translate(items, signal)

@@ -6,6 +6,7 @@ import { VoiceWorkspace } from './components/voice/VoiceWorkspace';
 import { requestPersistentStorage } from './storage/IndexedDBStorage';
 import { ThemeToggle } from './components/navigation/ThemeToggle';
 import { MedicineDictionaryDialog } from './components/clinical/MedicineDictionaryDialog';
+import { FavouritesDialog, StarIcon } from './components/clinical/FavouritesDialog';
 import { PillIcon } from './components/clinical/MedicineSuggestions';
 
 const TAB_KEY = 'inkflow:workspace';
@@ -14,12 +15,19 @@ const TAB_KEY = 'inkflow:workspace';
 function Wordmark() {
   return (
     <div className="hidden shrink-0 items-center gap-2 md:flex" aria-label="InkFlow">
-      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" className="fill-blue-600" />
-        <path d="M16 6.5c3.6 4.3 6.3 7.9 6.3 11.4a6.3 6.3 0 0 1-12.6 0c0-3.5 2.7-7.1 6.3-11.4Z" className="fill-white" />
-        <path d="M16 14.2v7.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="text-blue-600" />
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="wordmark-g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#6c58fa" />
+            <stop offset="0.55" stopColor="#4f7cff" />
+            <stop offset="1" stopColor="#1fc8e3" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="10" fill="url(#wordmark-g)" />
+        <path d="M16 6.5c3.6 4.3 6.3 7.9 6.3 11.4a6.3 6.3 0 0 1-12.6 0c0-3.5 2.7-7.1 6.3-11.4Z" fill="white" />
+        <circle cx="13.6" cy="18.2" r="1.7" fill="#6c58fa" opacity="0.55" />
       </svg>
-      <span className="font-serif text-[17px] font-semibold tracking-[-0.01em] text-slate-900">InkFlow</span>
+      <span className="text-[18px] font-bold tracking-[-0.02em] text-slate-900">InkFlow</span>
     </div>
   );
 }
@@ -44,6 +52,7 @@ export default function App() {
   const [focus, setFocus] = useState(false);
   const [recording, setRecording] = useState(false);
   const [medicinesOpen, setMedicinesOpen] = useState(false);
+  const [usualsOpen, setUsualsOpen] = useState(false);
 
   useEffect(() => {
     void requestPersistentStorage();
@@ -76,10 +85,23 @@ export default function App() {
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
+                onClick={() => setUsualsOpen(true)}
+                title="My usual prescriptions"
+                aria-label="My usuals"
+                data-testid="open-usuals"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <span className="text-amber-500">
+                  <StarIcon size={16} filled />
+                </span>
+                <span className="hidden lg:inline">My usuals</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setMedicinesOpen(true)}
                 title="Medicine dictionary"
                 aria-label="Medicine dictionary"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 <PillIcon size={17} />
                 <span className="hidden lg:inline">Medicines</span>
@@ -98,6 +120,7 @@ export default function App() {
         </main>
       </div>
       <MedicineDictionaryDialog open={medicinesOpen} onClose={() => setMedicinesOpen(false)} />
+      <FavouritesDialog open={usualsOpen} onClose={() => setUsualsOpen(false)} />
     </ConfirmProvider>
   );
 }

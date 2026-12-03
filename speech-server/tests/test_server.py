@@ -23,6 +23,7 @@ from server import build_server, decode_wav  # noqa: E402
 from tests.stub_engine import StubEngine  # noqa: E402
 from tests.stub_suggester import StubSuggester  # noqa: E402
 from tests.stub_reporter import StubReporter  # noqa: E402
+from tests.stub_icd import StubIcd  # noqa: E402
 from report import _find, _norm_text, _numbers_in  # noqa: E402
 from suggest import validate  # noqa: E402
 from textproc import build_prompt, keep_segment  # noqa: E402
@@ -52,7 +53,7 @@ class ServerTest(unittest.TestCase):
         cls.settings.token = "secret-token"
         cls.settings.allowed_origins = ["http://localhost:5173"]
         cls.engine = StubEngine(cls.settings)
-        cls.httpd = build_server(cls.settings, cls.engine, StubSuggester(), StubReporter())
+        cls.httpd = build_server(cls.settings, cls.engine, StubSuggester(), StubReporter(), None, StubIcd())
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
 
@@ -187,6 +188,12 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status, 401)
         _, _, health = self.req("GET", "/v1/health")
         self.assertEqual(health["report"]["model"], "stub-report")
+        self.assertTrue(health["icd"]["enabled"])
+        status, _, body = self.req("GET", "/v1/icd/search?q=" + "acute%20upper%20respiratory%20tract%20infection")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["results"][0]["code"], "CA07.0")
+        status, _, _ = self.req("GET", "/v1/icd/search?q=x", None, {"Authorization": "Bearer nope"})
+        self.assertEqual(status, 401)
 
 
 class TextTest(unittest.TestCase):

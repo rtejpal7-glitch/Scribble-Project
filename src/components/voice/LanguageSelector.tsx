@@ -14,7 +14,7 @@ export function LanguageSelector({ value, onChange, disabled, support }: Props) 
   return (
     <div>
       <div className="mb-2 text-[13px] font-semibold text-slate-700">Language</div>
-      <div role="radiogroup" aria-label="Dictation language" className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+      <div role="radiogroup" aria-label="Dictation language" className="grid grid-cols-3 gap-1 rounded-full bg-slate-100 p-1">
         {SPEECH_LANGUAGES.map((l) => {
           const selected = l.id === value;
           const s = support?.[l.id];
@@ -27,8 +27,8 @@ export function LanguageSelector({ value, onChange, disabled, support }: Props) 
               disabled={disabled || s === 'unsupported'}
               onClick={() => onChange(l.id)}
               title={l.label}
-              className={`relative h-9 rounded-lg px-1 text-[13.5px] font-semibold transition-colors disabled:opacity-40 ${
-                selected ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(23_32_54/0.12)]' : 'text-slate-500 hover:text-slate-900'
+              className={`relative h-9 rounded-full px-1 text-[13.5px] font-semibold transition-colors disabled:opacity-40 ${
+                selected ? 'bg-white text-blue-700 shadow-[0_2px_8px_-2px_rgb(30_20_90/0.18)]' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
               {l.short}
