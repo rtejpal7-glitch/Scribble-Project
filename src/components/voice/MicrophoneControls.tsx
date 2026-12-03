@@ -76,7 +76,9 @@ function AudioRing({ level, active, live }: { level: number; active: boolean; li
         {Array.from({ length: BARS }, (_, i) => (
           <line
             key={i}
-            ref={(el) => (lines.current[i] = el)}
+            ref={(el) => {
+              lines.current[i] = el;
+            }}
             x1="0"
             y1="-58"
             x2="0"

@@ -61,7 +61,9 @@ export function WorkspaceTabs({ active, onChange, badges }: Props) {
         return (
           <button
             key={t.id}
-            ref={(el) => (refs.current[t.id] = el)}
+            ref={(el) => {
+              refs.current[t.id] = el;
+            }}
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={selected}
